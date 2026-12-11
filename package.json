@@ -1,0 +1,16 @@
+{
+  "name": "roguelike-bedrock-polly",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @roguelike/client",
+    "build": "npm run build -w @roguelike/client",
+    "test": "npm run test -w @roguelike/engine",
+    "typecheck": "npm run typecheck -w @roguelike/engine && npm run typecheck -w @roguelike/client",
+    "ascii": "npm run ascii -w @roguelike/engine --"
+  }
+}
