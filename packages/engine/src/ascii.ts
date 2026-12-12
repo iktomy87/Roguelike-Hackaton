@@ -3,6 +3,7 @@ import type { Grid, TileCoord } from './types';
 export interface AsciiOptions {
   wall?: string;
   floor?: string;
+  door?: string;
   player?: TileCoord;
 }
 
@@ -10,6 +11,7 @@ export interface AsciiOptions {
 export function gridToAscii(grid: Grid, options: AsciiOptions = {}): string {
   const wall = options.wall ?? '#';
   const floor = options.floor ?? '.';
+  const door = options.door ?? '+';
   const player = options.player;
 
   const lines: string[] = [];
@@ -19,7 +21,8 @@ export function gridToAscii(grid: Grid, options: AsciiOptions = {}): string {
       if (player && player.x === x && player.y === y) {
         line += '@';
       } else {
-        line += grid.tiles[y]![x] === 'wall' ? wall : floor;
+        const tile = grid.tiles[y]![x];
+        line += tile === 'wall' ? wall : tile === 'door' ? door : floor;
       }
     }
     lines.push(line);

@@ -1,12 +1,27 @@
 import Phaser from 'phaser';
 import {
-  generateRoom,
-  roomCenterTile,
-  type GeneratedRoom,
+  createLevel,
+  getDoorAt,
+  getDoorTransition,
+  getLevelRoom,
+  LEVEL_SEED,
+  type GameLevel,
+  type LevelRoom,
+  type TileCoord,
 } from '@roguelike/engine';
 import { TILE_SIZE } from '../textures';
 
 const PLAYER_SPEED = 96;
+const DOOR_COOLDOWN_MS = 450;
+const CAMERA_VIEW_WIDTH_TILES = 16;
+const CAMERA_VIEW_HEIGHT_TILES = 9;
+const CAMERA_FOLLOW_LERP = 0.12;
+
+const ROOM_LABELS: Record<LevelRoom['type'], string> = {
+  enemy: 'combate',
+  treasure: 'tesoro',
+  boss: 'jefe',
+};
 
 type Facing = 'down' | 'up' | 'side';
 
@@ -23,20 +38,34 @@ export class DungeonScene extends Phaser.Scene {
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
   private wasd!: MovementKeys;
   private facing: Facing = 'down';
+  private level!: GameLevel;
+  private currentRoom!: LevelRoom;
+  private roomObjects: Phaser.GameObjects.GameObject[] = [];
+  private backdrop!: Phaser.GameObjects.TileSprite;
+  private doorCooldownUntil = 0;
 
   constructor() {
     super('Dungeon');
   }
 
   create(): void {
-    const seed =
-      new URLSearchParams(window.location.search).get('seed')?.trim() || 'demo';
-    const generated = generateRoom(seed);
+    const params = new URLSearchParams(window.location.search);
+    const seed = params.get('seed')?.trim() || LEVEL_SEED;
+    this.level = createLevel(seed);
 
-    this.buildRoom(generated);
-    this.spawnPlayer(generated);
-    this.configureCamera(generated);
-    this.buildHud(seed, generated);
+    this.walls = this.physics.add.staticGroup();
+    this.backdrop = this.add
+      .tileSprite(0, 0, TILE_SIZE, TILE_SIZE, 'bedrock')
+      .setDepth(-10);
+
+    this.createPlayer();
+    this.physics.add.collider(this.player, this.walls);
+
+    const startRoom = getLevelRoom(this.level, this.level.startRoomId);
+    this.enterRoom(
+      startRoom.id,
+      startRoom.spawn ?? this.getRoomCenter(startRoom),
+    );
 
     this.cursors = this.input.keyboard!.createCursorKeys();
     this.wasd = this.input.keyboard!.addKeys({
@@ -45,6 +74,11 @@ export class DungeonScene extends Phaser.Scene {
       left: Phaser.Input.Keyboard.KeyCodes.A,
       right: Phaser.Input.Keyboard.KeyCodes.D,
     }) as MovementKeys;
+
+    this.scale.on(Phaser.Scale.Events.RESIZE, this.handleResize, this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.scale.off(Phaser.Scale.Events.RESIZE, this.handleResize, this);
+    });
   }
 
   update(): void {
@@ -75,39 +109,11 @@ export class DungeonScene extends Phaser.Scene {
       true,
     );
     this.player.setVelocity(direction.x, direction.y);
+    this.checkDoorTransition();
   }
 
-  private buildRoom(generated: GeneratedRoom): void {
-    const { grid } = generated;
-    const worldWidth = grid.width * TILE_SIZE;
-    const worldHeight = grid.height * TILE_SIZE;
-
-    this.physics.world.setBounds(0, 0, worldWidth, worldHeight);
-
-    this.walls = this.physics.add.staticGroup();
-
-    for (let y = 0; y < grid.height; y++) {
-      for (let x = 0; x < grid.width; x++) {
-        const centerX = x * TILE_SIZE + TILE_SIZE / 2;
-        const centerY = y * TILE_SIZE + TILE_SIZE / 2;
-
-        if (grid.tiles[y]![x] === 'wall') {
-          this.walls.create(centerX, centerY, 'wall');
-        } else {
-          this.add.image(centerX, centerY, 'floor');
-        }
-      }
-    }
-  }
-
-  private spawnPlayer(generated: GeneratedRoom): void {
-    const spawn = roomCenterTile(generated.room.rect);
-
-    this.player = this.physics.add.sprite(
-      spawn.x * TILE_SIZE + TILE_SIZE / 2,
-      spawn.y * TILE_SIZE + TILE_SIZE / 2 + 2,
-      'player',
-    );
+  private createPlayer(): void {
+    this.player = this.physics.add.sprite(TILE_SIZE / 2, TILE_SIZE / 2, 'player');
     this.player.setOrigin(0.5, 0.875);
     this.player.setDepth(10);
     this.player.setCollideWorldBounds(true);
@@ -116,43 +122,176 @@ export class DungeonScene extends Phaser.Scene {
     body.setSize(12, 8);
     body.setOffset(18, 34);
 
-    this.physics.add.collider(this.player, this.walls);
     this.player.anims.play('player-idle-down');
   }
 
-  private configureCamera(generated: GeneratedRoom): void {
-    const { grid } = generated;
-    const worldWidth = grid.width * TILE_SIZE;
-    const worldHeight = grid.height * TILE_SIZE;
-
-    const camera = this.cameras.main;
-    camera.centerOn(worldWidth / 2, worldHeight / 2);
-    camera.setRoundPixels(true);
+  private enterRoom(roomId: string, spawn: TileCoord): void {
+    this.currentRoom = getLevelRoom(this.level, roomId);
+    this.clearRoom();
+    this.buildRoom(this.currentRoom);
+    this.updateBackdrop(this.currentRoom);
+    this.placePlayer(spawn);
+    this.configureCamera(this.currentRoom);
+    this.updateHud();
   }
 
-  private buildHud(seed: string, generated: GeneratedRoom): void {
-    const { room } = generated;
+  private clearRoom(): void {
+    for (const object of this.roomObjects) {
+      object.destroy();
+    }
+    this.roomObjects = [];
+    this.walls.clear(true, true);
+  }
 
-    const hud = this.add
-      .text(
-        6,
-        4,
-        `Semilla: ${seed}\nSala ${room.rect.w}x${room.rect.h} · ${room.role}\nWASD / Flechas para moverte`,
-        {
-          fontFamily: 'monospace',
-          fontSize: '8px',
-          color: '#e8e4ff',
-          lineSpacing: 2,
-        },
-      )
-      .setResolution(2)
-      .setScrollFactor(0)
-      .setDepth(100);
+  private buildRoom(room: LevelRoom): void {
+    const worldWidth = room.width * TILE_SIZE;
+    const worldHeight = room.height * TILE_SIZE;
+    this.physics.world.setBounds(0, 0, worldWidth, worldHeight);
 
-    this.add
-      .rectangle(3, 2, hud.width + 6, hud.height + 4, 0x07070b, 0.72)
-      .setOrigin(0, 0)
-      .setScrollFactor(0)
-      .setDepth(99);
+    for (let y = 0; y < room.height; y++) {
+      const row = room.rows[y]!;
+      for (let x = 0; x < room.width; x++) {
+        const tile = row[x]!;
+        const centerX = x * TILE_SIZE + TILE_SIZE / 2;
+        const centerY = y * TILE_SIZE + TILE_SIZE / 2;
+
+        if (tile === '#') {
+          const wall = this.walls.create(centerX, centerY, 'wall');
+          wall.setDepth(2);
+          continue;
+        }
+
+        this.addRoomImage(centerX, centerY, 'floor', 0);
+
+        if (tile === 'C') {
+          const cover = this.walls.create(centerX, centerY, 'cover');
+          cover.setDepth(2);
+        } else if (tile === 'P') {
+          const door = getDoorAt(room, x, y);
+          const image = this.addRoomImage(centerX, centerY, 'door', 2);
+          if (door?.side === 'E' || door?.side === 'O') {
+            image.setAngle(90);
+          }
+        } else if (tile === 'E') {
+          this.addRoomImage(centerX, centerY, 'enemy', 5);
+        } else if (tile === 'T') {
+          this.addRoomImage(centerX, centerY, 'treasure', 5);
+        } else if (tile === 'B') {
+          this.addRoomImage(centerX, centerY, 'boss', 5);
+        }
+      }
+    }
+  }
+
+  private addRoomImage(
+    x: number,
+    y: number,
+    texture: string,
+    depth: number,
+  ): Phaser.GameObjects.Image {
+    const image = this.add.image(x, y, texture).setDepth(depth);
+    this.roomObjects.push(image);
+    return image;
+  }
+
+  private placePlayer(tile: TileCoord): void {
+    const x = tile.x * TILE_SIZE + TILE_SIZE / 2;
+    const y = tile.y * TILE_SIZE + TILE_SIZE / 2 + 2;
+
+    this.player.setPosition(x, y);
+    const body = this.player.body as Phaser.Physics.Arcade.Body;
+    body.reset(x, y);
+    this.player.setVelocity(0, 0);
+  }
+
+  private checkDoorTransition(): void {
+    if (this.time.now < this.doorCooldownUntil) {
+      return;
+    }
+
+    const body = this.player.body as Phaser.Physics.Arcade.Body;
+    const tileX = Math.floor(body.center.x / TILE_SIZE);
+    const tileY = Math.floor(body.center.y / TILE_SIZE);
+    const door = getDoorAt(this.currentRoom, tileX, tileY);
+    if (!door) {
+      return;
+    }
+
+    const transition = getDoorTransition(
+      this.level,
+      this.currentRoom.id,
+      door.x,
+      door.y,
+    );
+    if (!transition) {
+      return;
+    }
+
+    this.doorCooldownUntil = this.time.now + DOOR_COOLDOWN_MS;
+    this.enterRoom(transition.room.id, transition.spawn);
+  }
+
+  private updateBackdrop(room: LevelRoom): void {
+    const worldWidth = room.width * TILE_SIZE;
+    const worldHeight = room.height * TILE_SIZE;
+
+    this.backdrop.setTexture('bedrock');
+    this.backdrop.setPosition(worldWidth / 2, worldHeight / 2);
+  }
+
+  private getZoom(): number {
+    const zoom = Math.min(
+      this.scale.width / (CAMERA_VIEW_WIDTH_TILES * TILE_SIZE),
+      this.scale.height / (CAMERA_VIEW_HEIGHT_TILES * TILE_SIZE),
+    );
+    return Math.max(zoom, 0.25);
+  }
+
+  private configureCamera(room: LevelRoom): void {
+    const worldWidth = room.width * TILE_SIZE;
+    const worldHeight = room.height * TILE_SIZE;
+
+    const camera = this.cameras.main;
+    camera.setSize(this.scale.width, this.scale.height);
+    const zoom = this.getZoom();
+    camera.setZoom(zoom);
+    camera.setBounds(0, 0, worldWidth, worldHeight);
+    camera.startFollow(
+      this.player,
+      true,
+      CAMERA_FOLLOW_LERP,
+      CAMERA_FOLLOW_LERP,
+    );
+    camera.centerOn(this.player.x, this.player.y);
+    camera.setRoundPixels(true);
+
+    const padding = TILE_SIZE * 4;
+    this.backdrop.setSize(
+      Math.max(worldWidth, this.scale.width / zoom + padding),
+      Math.max(worldHeight, this.scale.height / zoom + padding),
+    );
+    this.backdrop.setPosition(worldWidth / 2, worldHeight / 2);
+  }
+
+  private getRoomCenter(room: LevelRoom): TileCoord {
+    return {
+      x: Math.floor(room.width / 2),
+      y: Math.floor(room.height / 2),
+    };
+  }
+
+  private handleResize(): void {
+    this.configureCamera(this.currentRoom);
+  }
+
+  private updateHud(): void {
+    const hud = document.getElementById('hud');
+    if (!hud) {
+      return;
+    }
+
+    const room = this.currentRoom;
+    const doors = room.doors.map((door) => door.side).join(' ');
+    hud.textContent = `Semilla: ${this.level.seed}\nSala ${room.id} · ${ROOM_LABELS[room.type]} · ${room.width}x${room.height}\nPuertas: ${doors}`;
   }
 }

@@ -1,12 +1,21 @@
-import { gridToAscii, generateRoom, roomCenterTile } from './index';
+import { createLevel } from './index';
 
-const seed = process.argv[2] ?? 'demo';
-const { grid, room } = generateRoom(seed);
-const center = roomCenterTile(room.rect);
+const seed = process.argv[2] ?? 'soul-knight-6';
+const level = createLevel(seed);
 
-console.log(`Semilla: ${seed}`);
-console.log(`Sala ${room.id} (${room.role}) · interior ${room.rect.w}x${room.rect.h}`);
+console.log(`Semilla: ${level.seed}`);
+console.log(`Nivel ${level.rooms.length} salas · inicio ${level.startRoomId}`);
 console.log('');
-console.log(gridToAscii(grid, { player: center }));
-console.log('');
-console.log('# muro   . suelo   @ jugador');
+
+for (const room of level.rooms) {
+  const doors = room.doors.map((door) => door.side).join(', ');
+  console.log(
+    `Sala ${room.id} · ${room.type} ${room.width}x${room.height} · puertas ${doors}`,
+  );
+  console.log(room.rows.join('\n'));
+  console.log('');
+}
+
+console.log(
+  '# muro   . suelo   C cobertura   P puerta   E enemigo   S inicio   T tesoro   B jefe',
+);

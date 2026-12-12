@@ -1,4 +1,4 @@
-export type Tile = 'wall' | 'floor';
+export type Tile = 'wall' | 'floor' | 'door';
 
 export type Direction = 'N' | 'S' | 'E' | 'O';
 

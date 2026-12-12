@@ -5,14 +5,12 @@ import { DungeonScene } from './scenes/DungeonScene';
 new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'app',
-  width: 320,
-  height: 180,
   backgroundColor: '#07070b',
   pixelArt: true,
   roundPixels: true,
   scale: {
-    mode: Phaser.Scale.FIT,
-    autoCenter: Phaser.Scale.CENTER_BOTH,
+    mode: Phaser.Scale.RESIZE,
+    autoCenter: Phaser.Scale.NO_CENTER,
   },
   physics: {
     default: 'arcade',
