@@ -5,6 +5,7 @@ import type {
   Grid,
   Rect,
   Room,
+  RoomExit,
   RoomRole,
   Tile,
   TileCoord,
@@ -18,6 +19,7 @@ export interface RoomOptions {
   id?: string;
   role?: RoomRole;
   biome?: Biome;
+  exits?: RoomExit[];
 }
 
 const BORDER = 1;
@@ -30,6 +32,7 @@ const DEFAULTS: Required<RoomOptions> = {
   id: 'room-1',
   role: 'start',
   biome: 'dungeon',
+  exits: [],
 };
 
 /**
@@ -37,7 +40,7 @@ const DEFAULTS: Required<RoomOptions> = {
  * Es el bloque base que luego reutilizará el generador de pisos.
  */
 export function generateRoom(seed: string, options: RoomOptions = {}): GeneratedRoom {
-  const { minWidth, maxWidth, minHeight, maxHeight, id, role, biome } = {
+  const { minWidth, maxWidth, minHeight, maxHeight, id, role, biome, exits } = {
     ...DEFAULTS,
     ...options,
   };
@@ -62,7 +65,7 @@ export function generateRoom(seed: string, options: RoomOptions = {}): Generated
     rect: { x: BORDER, y: BORDER, w: interiorWidth, h: interiorHeight },
     role,
     biome,
-    exits: [],
+    exits: exits.map((exit) => ({ ...exit })),
     enemies: [],
     items: [],
   };

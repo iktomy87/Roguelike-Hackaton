@@ -11,6 +11,7 @@
     "build": "npm run build -w @roguelike/client",
     "test": "npm run test -w @roguelike/engine",
     "typecheck": "npm run typecheck -w @roguelike/engine && npm run typecheck -w @roguelike/client",
-    "ascii": "npm run ascii -w @roguelike/engine --"
+    "ascii": "npm run ascii -w @roguelike/engine --",
+    "decorate": "npm run decorate -w @roguelike/engine --"
   }
 }

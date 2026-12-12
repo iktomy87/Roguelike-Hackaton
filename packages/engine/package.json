@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "ascii": "tsx src/cli.ts"
+    "ascii": "tsx src/cli.ts",
+    "decorate": "tsx src/decor-cli.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
