@@ -2,9 +2,11 @@ import Phaser from 'phaser';
 import {
   createLevel,
   createPlayerStats,
+  damagePlayer,
   getDoorAt,
   getDoorTransition,
   getLevelRoom,
+  isPlayerAlive,
   LEVEL_SEED,
   rollAttackDamage,
   type GameLevel,
@@ -53,6 +55,22 @@ const ENEMY_MAX_HP: Record<EnemyKind, number> = {
   slime: 60,
   skeleton: 100,
 };
+const ENEMY_DAMAGE: Record<EnemyKind, number> = {
+  slime: 10,
+  skeleton: 20,
+};
+const ENEMY_ATTACK_RANGE: Record<EnemyKind, number> = {
+  slime: 20,
+  skeleton: 34,
+};
+const ENEMY_ATTACK_COOLDOWN_MS: Record<EnemyKind, number> = {
+  slime: 900,
+  skeleton: 1400,
+};
+const ENEMY_ATTACK_ANIM_MS = 600;
+const PLAYER_HIT_INVULNERABILITY_MS = 700;
+const COIN_DROP_CHANCE = 0.6;
+const COIN_DROP_SCALE = 0.5;
 const ENEMY_SPEED: Record<EnemyKind, number> = {
   slime: 36,
   skeleton: 12,
@@ -79,10 +97,12 @@ export class DungeonScene extends Phaser.Scene {
   private player!: Phaser.Physics.Arcade.Sprite;
   private walls!: Phaser.Physics.Arcade.StaticGroup;
   private enemies!: Phaser.Physics.Arcade.Group;
+  private coins!: Phaser.Physics.Arcade.Group;
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
   private wasd!: MovementKeys;
   private attackKeySpace!: Phaser.Input.Keyboard.Key;
   private attackKeyJ!: Phaser.Input.Keyboard.Key;
+  private restartKey!: Phaser.Input.Keyboard.Key;
   private facing: Facing = 'down';
   private level!: GameLevel;
   private currentRoom!: LevelRoom;
@@ -92,6 +112,8 @@ export class DungeonScene extends Phaser.Scene {
   private doorCooldownUntil = 0;
   private attackUntil = 0;
   private attackCooldownUntil = 0;
+  private playerHitUntil = 0;
+  private playerDead = false;
 
   constructor() {
     super('Dungeon');
@@ -100,13 +122,19 @@ export class DungeonScene extends Phaser.Scene {
   create(): void {
     const params = new URLSearchParams(window.location.search);
     const seed = params.get('seed')?.trim() || LEVEL_SEED;
+    this.playerDead = false;
+    this.playerHitUntil = 0;
+    this.doorCooldownUntil = 0;
+    this.facing = 'down';
     this.level = createLevel(seed);
     this.playerStats = createPlayerStats();
     this.registry.set('playerStats', this.playerStats);
+    this.registry.set('coins', 0);
     this.scene.launch('Hud');
 
     this.walls = this.physics.add.staticGroup();
     this.enemies = this.physics.add.group();
+    this.coins = this.physics.add.group();
     this.backdrop = this.add
       .tileSprite(0, 0, TILE_SIZE, TILE_SIZE, 'bedrock')
       .setDepth(-10);
@@ -116,6 +144,9 @@ export class DungeonScene extends Phaser.Scene {
     this.physics.add.collider(this.player, this.enemies);
     this.physics.add.collider(this.enemies, this.walls);
     this.physics.add.collider(this.enemies, this.enemies);
+    this.physics.add.overlap(this.player, this.coins, (_player, coin) => {
+      this.collectCoin(coin as Phaser.Physics.Arcade.Sprite);
+    });
 
     const startRoom = getLevelRoom(this.level, this.level.startRoomId);
     this.enterRoom(
@@ -135,6 +166,9 @@ export class DungeonScene extends Phaser.Scene {
     );
     this.attackKeyJ = this.input.keyboard!.addKey(
       Phaser.Input.Keyboard.KeyCodes.J,
+    );
+    this.restartKey = this.input.keyboard!.addKey(
+      Phaser.Input.Keyboard.KeyCodes.R,
     );
     this.input.keyboard!.addCapture([
       Phaser.Input.Keyboard.KeyCodes.SPACE,
@@ -159,6 +193,15 @@ export class DungeonScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    if (!isPlayerAlive(this.playerStats)) {
+      this.handlePlayerDeath();
+      if (Phaser.Input.Keyboard.JustDown(this.restartKey)) {
+        this.scene.stop('Hud');
+        this.scene.restart();
+      }
+      return;
+    }
+
     const left = this.cursors.left.isDown || this.wasd.left.isDown;
     const right = this.cursors.right.isDown || this.wasd.right.isDown;
     const up = this.cursors.up.isDown || this.wasd.up.isDown;
@@ -203,6 +246,12 @@ export class DungeonScene extends Phaser.Scene {
     }
 
     this.updateEnemies(delta);
+
+    if (!isPlayerAlive(this.playerStats)) {
+      this.handlePlayerDeath();
+      return;
+    }
+
     this.checkDoorTransition();
   }
 
@@ -213,6 +262,10 @@ export class DungeonScene extends Phaser.Scene {
   }
 
   private tryAttack(pointer?: Phaser.Input.Pointer): void {
+    if (!isPlayerAlive(this.playerStats)) {
+      return;
+    }
+
     if (this.time.now < this.attackCooldownUntil) {
       return;
     }
@@ -249,6 +302,10 @@ export class DungeonScene extends Phaser.Scene {
   }
 
   private resolveSwordHit(): void {
+    if (!isPlayerAlive(this.playerStats)) {
+      return;
+    }
+
     const facing = this.getFacingVector();
 
     for (const child of this.enemies.getChildren()) {
@@ -316,6 +373,32 @@ export class DungeonScene extends Phaser.Scene {
     return false;
   }
 
+  private hasClearPathToPlayer(
+    enemy: Phaser.Physics.Arcade.Sprite,
+  ): boolean {
+    const offsetX = this.player.x - enemy.x;
+    const offsetY = this.player.y - enemy.y;
+    const distance = Math.hypot(offsetX, offsetY);
+    const steps = Math.max(1, Math.ceil(distance / (TILE_SIZE / 2)));
+
+    for (let step = 1; step < steps; step++) {
+      const ratio = step / steps;
+      const tileX = Math.floor(
+        (enemy.x + offsetX * ratio) / TILE_SIZE,
+      );
+      const tileY = Math.floor(
+        (enemy.y + offsetY * ratio) / TILE_SIZE,
+      );
+      const tile = this.currentRoom.rows[tileY]?.[tileX];
+
+      if (tile === '#' || tile === 'C') {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
   private damageEnemy(
     enemy: Phaser.Physics.Arcade.Sprite,
     kind: EnemyKind,
@@ -351,6 +434,11 @@ export class DungeonScene extends Phaser.Scene {
 
     const body = enemy.body as Phaser.Physics.Arcade.Body;
     body.enable = false;
+
+    if (Math.random() < COIN_DROP_CHANCE) {
+      this.spawnCoin(enemy.x, enemy.y);
+    }
+
     enemy.clearTint();
     enemy.anims.play(
       kind === 'skeleton' ? 'skeleton-death' : 'slime-death',
@@ -358,6 +446,45 @@ export class DungeonScene extends Phaser.Scene {
     );
     enemy.once(Phaser.Animations.Events.ANIMATION_COMPLETE, () => {
       enemy.destroy();
+    });
+  }
+
+  private spawnCoin(x: number, y: number): void {
+    const coin = this.coins.create(
+      x,
+      y - 6,
+      'gold',
+    ) as Phaser.Physics.Arcade.Sprite;
+    coin.setDepth(4);
+    coin.setScale(COIN_DROP_SCALE);
+    coin.setData('collected', false);
+
+    const body = coin.body as Phaser.Physics.Arcade.Body;
+    body.setSize(25, 25);
+    body.setAllowGravity(false);
+    body.setImmovable(true);
+
+    coin.anims.play('gold-spin');
+  }
+
+  private collectCoin(coin: Phaser.Physics.Arcade.Sprite): void {
+    if (!coin.active || coin.getData('collected')) {
+      return;
+    }
+
+    coin.setData('collected', true);
+    const body = coin.body as Phaser.Physics.Arcade.Body;
+    body.enable = false;
+
+    const coins =
+      (this.registry.get('coins') as number | undefined) ?? 0;
+    this.registry.set('coins', coins + 1);
+
+    coin.anims.play('gold-collect', true);
+    coin.once(Phaser.Animations.Events.ANIMATION_COMPLETE, () => {
+      if (coin.active) {
+        coin.destroy();
+      }
     });
   }
 
@@ -392,6 +519,7 @@ export class DungeonScene extends Phaser.Scene {
     this.roomObjects = [];
     this.walls.clear(true, true);
     this.enemies.clear(true, true);
+    this.coins.clear(true, true);
   }
 
   private buildRoom(room: LevelRoom): void {
@@ -466,6 +594,8 @@ export class DungeonScene extends Phaser.Scene {
     enemy.setData('hp', ENEMY_MAX_HP[kind]);
     enemy.setData('maxHp', ENEMY_MAX_HP[kind]);
     enemy.setData('dead', false);
+    enemy.setData('nextAttackAt', 0);
+    enemy.setData('attackAnimUntil', 0);
 
     const idlePattern: IdlePattern =
       kind === 'skeleton'
@@ -503,6 +633,13 @@ export class DungeonScene extends Phaser.Scene {
     const offsetY = this.player.y - enemy.y;
     const distance = Math.hypot(offsetX, offsetY);
 
+    if (distance > 0 && distance <= ENEMY_ATTACK_RANGE[kind]) {
+      enemy.setData('idleState', null);
+      enemy.setVelocity(0, 0);
+      this.updateEnemyAttack(enemy, kind, offsetX, offsetY);
+      return;
+    }
+
     if (distance > 0 && distance <= ENEMY_DETECTION_RANGE) {
       enemy.setData('idleState', null);
       const speed = ENEMY_SPEED[kind];
@@ -514,6 +651,95 @@ export class DungeonScene extends Phaser.Scene {
     }
 
     this.updateIdleMovement(enemy, kind, delta);
+  }
+
+  private updateEnemyAttack(
+    enemy: Phaser.Physics.Arcade.Sprite,
+    kind: EnemyKind,
+    offsetX: number,
+    offsetY: number,
+  ): void {
+    const now = this.time.now;
+    const attackAnimUntil =
+      (enemy.getData('attackAnimUntil') as number | undefined) ?? 0;
+
+    if (now < attackAnimUntil) {
+      this.playEnemyAttackAnimation(enemy, kind, offsetX, offsetY);
+    } else {
+      this.playEnemyAnimation(enemy, kind, offsetX, offsetY, false);
+    }
+
+    const nextAttackAt =
+      (enemy.getData('nextAttackAt') as number | undefined) ?? 0;
+    if (now < nextAttackAt) {
+      return;
+    }
+
+    if (!this.hasClearPathToPlayer(enemy)) {
+      return;
+    }
+
+    enemy.setData('nextAttackAt', now + ENEMY_ATTACK_COOLDOWN_MS[kind]);
+    enemy.setData('attackAnimUntil', now + ENEMY_ATTACK_ANIM_MS);
+    this.playEnemyAttackAnimation(enemy, kind, offsetX, offsetY);
+    this.damagePlayerFromEnemy(kind);
+  }
+
+  private playEnemyAttackAnimation(
+    enemy: Phaser.Physics.Arcade.Sprite,
+    kind: EnemyKind,
+    offsetX: number,
+    offsetY: number,
+  ): void {
+    if (kind === 'skeleton') {
+      if (offsetX !== 0) {
+        const flipX = offsetX < 0;
+        enemy.setData('flipX', flipX);
+        enemy.setFlipX(flipX);
+      }
+      enemy.anims.play('skeleton-attack', true);
+      return;
+    }
+
+    this.playEnemyAnimation(enemy, kind, offsetX, offsetY, false);
+  }
+
+  private damagePlayerFromEnemy(kind: EnemyKind): void {
+    if (!isPlayerAlive(this.playerStats)) {
+      return;
+    }
+
+    const now = this.time.now;
+    if (now < this.playerHitUntil) {
+      return;
+    }
+
+    const damage = damagePlayer(this.playerStats, ENEMY_DAMAGE[kind]);
+    if (damage <= 0) {
+      return;
+    }
+
+    this.playerHitUntil = now + PLAYER_HIT_INVULNERABILITY_MS;
+    this.registry.set('playerStats', this.playerStats);
+    this.player.setTint(0xff6666);
+    this.time.delayedCall(120, () => {
+      if (this.player.active && !this.playerDead) {
+        this.player.clearTint();
+      }
+    });
+  }
+
+  private handlePlayerDeath(): void {
+    if (this.playerDead) {
+      return;
+    }
+
+    this.playerDead = true;
+    this.player.setVelocity(0, 0);
+    this.player.clearTint();
+    this.player.anims.play('player-death', true);
+    this.attackUntil = 0;
+    this.attackCooldownUntil = 0;
   }
 
   private updateIdleMovement(

@@ -6,6 +6,8 @@ import skeletonWalkUrl from '../../../../sprites/characters/Skeleton/skeleton_wa
 import skeletonAttackUrl from '../../../../sprites/characters/Skeleton/skeleton_attack.png';
 import skeletonHurtUrl from '../../../../sprites/characters/Skeleton/skeleton_hurt.png';
 import skeletonDeathUrl from '../../../../sprites/characters/Skeleton/skeleton_death.png';
+import goldSpinUrl from '../../../../sprites/objects/Gold/gold_spin.png';
+import goldCollectUrl from '../../../../sprites/objects/Gold/gold_collect.png';
 import heartEmptyUrl from '../../../../sprites/GUI/HUD Containers/Heart Red/empty.png';
 import heartFullUrl from '../../../../sprites/GUI/HUD Containers/Heart Red/full.png';
 import heartHalfUrl from '../../../../sprites/GUI/HUD Containers/Heart Red/half.png';
@@ -20,7 +22,12 @@ import { createTileTextures } from '../textures';
 const PLAYER_FRAME = 48;
 const SLIME_FRAME = 32;
 const SKELETON_FRAME = 32;
+const GOLD_FRAME = 25;
+const GOLD_SPIN_FRAMES = 7;
+const GOLD_COLLECT_FRAMES = 6;
 const PLAYER_FRAMES_PER_ROW = 6;
+const PLAYER_DEATH_ROW = 9;
+const PLAYER_DEATH_FRAMES = 3;
 const SLIME_FRAMES_PER_ROW = 7;
 const SLIME_DEATH_ROW = 12;
 const SLIME_DEATH_FRAMES = 5;
@@ -88,6 +95,14 @@ export class BootScene extends Phaser.Scene {
       frameWidth: SLIME_FRAME,
       frameHeight: SLIME_FRAME,
     });
+    this.load.spritesheet('gold', goldSpinUrl, {
+      frameWidth: GOLD_FRAME,
+      frameHeight: GOLD_FRAME,
+    });
+    this.load.spritesheet('gold-collect', goldCollectUrl, {
+      frameWidth: GOLD_FRAME,
+      frameHeight: GOLD_FRAME,
+    });
 
     for (const sheet of SKELETON_SHEETS) {
       this.load.spritesheet(sheet.texture, sheet.url, {
@@ -108,6 +123,7 @@ export class BootScene extends Phaser.Scene {
     createPlayerAnimations(this);
     createSlimeAnimations(this);
     createSkeletonAnimations(this);
+    createGoldAnimations(this);
     this.scene.start('Dungeon');
   }
 }
@@ -144,6 +160,19 @@ function createPlayerAnimations(scene: Phaser.Scene): void {
       repeat: 0,
     });
   }
+
+  scene.anims.create({
+    key: 'player-death',
+    frames: scene.anims.generateFrameNumbers('player', {
+      start: PLAYER_DEATH_ROW * PLAYER_FRAMES_PER_ROW,
+      end:
+        PLAYER_DEATH_ROW * PLAYER_FRAMES_PER_ROW +
+        PLAYER_DEATH_FRAMES -
+        1,
+    }),
+    frameRate: 6,
+    repeat: 0,
+  });
 }
 
 function createSlimeAnimations(scene: Phaser.Scene): void {
@@ -192,4 +221,26 @@ function createSkeletonAnimations(scene: Phaser.Scene): void {
       repeat: sheet.repeat,
     });
   }
+}
+
+function createGoldAnimations(scene: Phaser.Scene): void {
+  scene.anims.create({
+    key: 'gold-spin',
+    frames: scene.anims.generateFrameNumbers('gold', {
+      start: 0,
+      end: GOLD_SPIN_FRAMES - 1,
+    }),
+    frameRate: 12,
+    repeat: -1,
+  });
+
+  scene.anims.create({
+    key: 'gold-collect',
+    frames: scene.anims.generateFrameNumbers('gold-collect', {
+      start: 0,
+      end: GOLD_COLLECT_FRAMES - 1,
+    }),
+    frameRate: 12,
+    repeat: 0,
+  });
 }

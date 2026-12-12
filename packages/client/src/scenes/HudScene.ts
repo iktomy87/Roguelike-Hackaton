@@ -9,12 +9,19 @@ const HEART_GAP = 2;
 const HUD_ROW_GAP = 6;
 const HEART_DISPLAY_SIZE = HEART_SIZE * HUD_SCALE;
 const HEART_STRIDE = HEART_DISPLAY_SIZE + HEART_GAP;
+const COIN_FRAME_SIZE = 25;
+const COIN_HUD_SCALE = 2;
+const COIN_ICON_SIZE = COIN_FRAME_SIZE * COIN_HUD_SCALE;
+const COIN_TEXT_GAP = 6;
 
 type HeartState = 'empty' | 'half' | 'full';
 
 export class HudScene extends Phaser.Scene {
   private hearts: Phaser.GameObjects.Image[] = [];
   private shields: Phaser.GameObjects.Image[] = [];
+  private coinIcon!: Phaser.GameObjects.Image;
+  private coinText!: Phaser.GameObjects.Text;
+  private deathText!: Phaser.GameObjects.Text;
 
   constructor() {
     super('Hud');
@@ -23,6 +30,8 @@ export class HudScene extends Phaser.Scene {
   create(): void {
     this.cameras.main.setBackgroundColor('rgba(0,0,0,0)');
     this.cameras.main.transparent = true;
+    this.hearts = [];
+    this.shields = [];
 
     for (let index = 0; index < HEART_COUNT; index++) {
       this.hearts.push(
@@ -41,6 +50,33 @@ export class HudScene extends Phaser.Scene {
           .setScale(HUD_SCALE),
       );
     }
+
+    this.coinIcon = this.add
+      .image(0, 0, 'gold', 0)
+      .setOrigin(0)
+      .setScale(COIN_HUD_SCALE);
+
+    this.coinText = this.add
+      .text(0, 0, '0', {
+        fontFamily: 'monospace',
+        fontSize: '24px',
+        color: '#ffd66b',
+        stroke: '#000000',
+        strokeThickness: 4,
+      })
+      .setOrigin(0, 0.5);
+
+    this.deathText = this.add
+      .text(0, 0, 'Has muerto\nPulsa R para reiniciar', {
+        fontFamily: 'monospace',
+        fontSize: '24px',
+        color: '#f4e9ff',
+        align: 'center',
+        stroke: '#000000',
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5)
+      .setVisible(false);
 
     this.scene.bringToTop();
     this.layout();
@@ -67,6 +103,18 @@ export class HudScene extends Phaser.Scene {
     this.shields.forEach((shield, index) => {
       shield.setPosition(HUD_MARGIN + index * HEART_STRIDE, shieldY);
     });
+
+    const coinY = shieldY + HEART_DISPLAY_SIZE + HUD_ROW_GAP;
+    this.coinIcon.setPosition(HUD_MARGIN, coinY);
+    this.coinText.setPosition(
+      HUD_MARGIN + COIN_ICON_SIZE + COIN_TEXT_GAP,
+      coinY + COIN_ICON_SIZE / 2,
+    );
+
+    this.deathText.setPosition(
+      this.scale.width / 2,
+      this.scale.height / 2,
+    );
   }
 
   private refresh(): void {
@@ -74,6 +122,12 @@ export class HudScene extends Phaser.Scene {
     if (!stats) {
       return;
     }
+
+    this.deathText.setVisible(stats.hp <= 0);
+
+    const coins =
+      (this.registry.get('coins') as number | undefined) ?? 0;
+    this.coinText.setText(String(coins));
 
     const hpPerHeart = stats.maxHp / HEART_COUNT;
     this.hearts.forEach((heart, index) => {
