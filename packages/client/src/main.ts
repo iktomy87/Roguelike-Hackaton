@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { BootScene } from './scenes/BootScene';
 import { DungeonScene } from './scenes/DungeonScene';
+import { HudScene } from './scenes/HudScene';
 
 new Phaser.Game({
   type: Phaser.AUTO,
@@ -19,5 +20,5 @@ new Phaser.Game({
       debug: false,
     },
   },
-  scene: [BootScene, DungeonScene],
+  scene: [BootScene, DungeonScene, HudScene],
 });

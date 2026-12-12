@@ -104,23 +104,6 @@ export function createTileTextures(scene: Phaser.Scene): void {
   graphics.clear();
 
   graphics.fillStyle(0x120a16, 0.45);
-  graphics.fillEllipse(TILE_SIZE / 2, 13, 12, 4);
-  graphics.fillStyle(0x8d2a4a, 1);
-  graphics.fillEllipse(TILE_SIZE / 2, 9, 12, 10);
-  graphics.fillStyle(0xb43c5e, 1);
-  graphics.fillEllipse(TILE_SIZE / 2, 8, 10, 7);
-  graphics.fillStyle(0x3b1022, 1);
-  graphics.fillRect(4, 7, 2, 2);
-  graphics.fillRect(10, 7, 2, 2);
-  graphics.fillStyle(0xffd166, 1);
-  graphics.fillRect(5, 7, 1, 1);
-  graphics.fillRect(10, 7, 1, 1);
-  graphics.fillStyle(0x2a0b17, 1);
-  graphics.fillRect(6, 12, 4, 1);
-  graphics.generateTexture('enemy', TILE_SIZE, TILE_SIZE);
-  graphics.clear();
-
-  graphics.fillStyle(0x120a16, 0.45);
   graphics.fillEllipse(TILE_SIZE / 2, 14, 13, 4);
   graphics.fillStyle(0x6b4b16, 1);
   graphics.fillRect(2, 5, 12, 9);

@@ -223,6 +223,25 @@ describe('createLevel', () => {
     expect(getLevelRoom(level, 'E2').spawnGroups?.ranged).toHaveLength(4);
   });
 
+  it('coloca los enemigos sobre casillas libres y coincide con sus marcas', () => {
+    const level = createLevel();
+
+    for (const room of level.rooms) {
+      const groups = room.spawnGroups;
+      if (!groups) {
+        continue;
+      }
+
+      const spawns = [...groups.melee, ...groups.ranged];
+      for (const spawn of spawns) {
+        expect(walkable(room, spawn.x, spawn.y)).toBe(true);
+      }
+
+      const markers = room.rows.join('').split('E').length - 1;
+      expect(markers).toBe(spawns.length);
+    }
+  });
+
   it('usa el mapa fijo pero conserva la semilla indicada', () => {
     const custom = createLevel('demo');
 

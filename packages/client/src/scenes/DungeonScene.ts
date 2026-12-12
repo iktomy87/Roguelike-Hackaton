@@ -1,14 +1,24 @@
 import Phaser from 'phaser';
 import {
   createLevel,
+  createPlayerStats,
   getDoorAt,
   getDoorTransition,
   getLevelRoom,
   LEVEL_SEED,
+  rollAttackDamage,
   type GameLevel,
   type LevelRoom,
+  type PlayerStats,
   type TileCoord,
 } from '@roguelike/engine';
+import {
+  PLAYER_ATTACK_ARC_DOT,
+  PLAYER_ATTACK_COOLDOWN_MS,
+  PLAYER_ATTACK_DURATION_MS,
+  PLAYER_ATTACK_HIT_DELAY_MS,
+  PLAYER_ATTACK_RANGE,
+} from '../combat';
 import { TILE_SIZE } from '../textures';
 
 const PLAYER_SPEED = 96;
@@ -17,11 +27,44 @@ const CAMERA_VIEW_WIDTH_TILES = 16;
 const CAMERA_VIEW_HEIGHT_TILES = 9;
 const CAMERA_FOLLOW_LERP = 0.12;
 
-const ROOM_LABELS: Record<LevelRoom['type'], string> = {
-  enemy: 'combate',
-  treasure: 'tesoro',
-  boss: 'jefe',
+type EnemyKind = 'slime' | 'skeleton';
+type IdlePattern = 'horizontal' | 'vertical' | 'circle';
+
+interface EnemyIdleState {
+  anchorX: number;
+  anchorY: number;
+  pattern: IdlePattern;
+  direction: 1 | -1;
+  angle: number;
+  targetX: number;
+  targetY: number;
+  stuckMs: number;
+  stuckCount: number;
+  lastX: number;
+  lastY: number;
+}
+
+const ENEMY_ORIGIN_Y: Record<EnemyKind, number> = {
+  slime: 23 / 32,
+  skeleton: 30 / 32,
 };
+
+const ENEMY_MAX_HP: Record<EnemyKind, number> = {
+  slime: 40,
+  skeleton: 60,
+};
+const ENEMY_SPEED: Record<EnemyKind, number> = {
+  slime: 36,
+  skeleton: 12,
+};
+const ENEMY_IDLE_SPEED: Record<EnemyKind, number> = {
+  slime: 20,
+  skeleton: 10,
+};
+const ENEMY_DETECTION_RANGE = TILE_SIZE * 4;
+const ENEMY_IDLE_RADIUS = TILE_SIZE * 1.5;
+const ENEMY_IDLE_STUCK_MS = 350;
+const ENEMY_IDLE_CIRCLE_PERIOD_SECONDS = 12;
 
 type Facing = 'down' | 'up' | 'side';
 
@@ -35,14 +78,20 @@ interface MovementKeys {
 export class DungeonScene extends Phaser.Scene {
   private player!: Phaser.Physics.Arcade.Sprite;
   private walls!: Phaser.Physics.Arcade.StaticGroup;
+  private enemies!: Phaser.Physics.Arcade.Group;
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
   private wasd!: MovementKeys;
+  private attackKeySpace!: Phaser.Input.Keyboard.Key;
+  private attackKeyJ!: Phaser.Input.Keyboard.Key;
   private facing: Facing = 'down';
   private level!: GameLevel;
   private currentRoom!: LevelRoom;
   private roomObjects: Phaser.GameObjects.GameObject[] = [];
   private backdrop!: Phaser.GameObjects.TileSprite;
+  private playerStats!: PlayerStats;
   private doorCooldownUntil = 0;
+  private attackUntil = 0;
+  private attackCooldownUntil = 0;
 
   constructor() {
     super('Dungeon');
@@ -52,14 +101,21 @@ export class DungeonScene extends Phaser.Scene {
     const params = new URLSearchParams(window.location.search);
     const seed = params.get('seed')?.trim() || LEVEL_SEED;
     this.level = createLevel(seed);
+    this.playerStats = createPlayerStats();
+    this.registry.set('playerStats', this.playerStats);
+    this.scene.launch('Hud');
 
     this.walls = this.physics.add.staticGroup();
+    this.enemies = this.physics.add.group();
     this.backdrop = this.add
       .tileSprite(0, 0, TILE_SIZE, TILE_SIZE, 'bedrock')
       .setDepth(-10);
 
     this.createPlayer();
     this.physics.add.collider(this.player, this.walls);
+    this.physics.add.collider(this.player, this.enemies);
+    this.physics.add.collider(this.enemies, this.walls);
+    this.physics.add.collider(this.enemies, this.enemies);
 
     const startRoom = getLevelRoom(this.level, this.level.startRoomId);
     this.enterRoom(
@@ -74,6 +130,16 @@ export class DungeonScene extends Phaser.Scene {
       left: Phaser.Input.Keyboard.KeyCodes.A,
       right: Phaser.Input.Keyboard.KeyCodes.D,
     }) as MovementKeys;
+    this.attackKeySpace = this.input.keyboard!.addKey(
+      Phaser.Input.Keyboard.KeyCodes.SPACE,
+    );
+    this.attackKeyJ = this.input.keyboard!.addKey(
+      Phaser.Input.Keyboard.KeyCodes.J,
+    );
+    this.input.keyboard!.addCapture([
+      Phaser.Input.Keyboard.KeyCodes.SPACE,
+      Phaser.Input.Keyboard.KeyCodes.J,
+    ]);
 
     this.scale.on(Phaser.Scale.Events.RESIZE, this.handleResize, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -81,11 +147,12 @@ export class DungeonScene extends Phaser.Scene {
     });
   }
 
-  update(): void {
+  update(_time: number, delta: number): void {
     const left = this.cursors.left.isDown || this.wasd.left.isDown;
     const right = this.cursors.right.isDown || this.wasd.right.isDown;
     const up = this.cursors.up.isDown || this.wasd.up.isDown;
     const down = this.cursors.down.isDown || this.wasd.down.isDown;
+    const wasAttacking = this.time.now < this.attackUntil;
 
     const direction = new Phaser.Math.Vector2(
       Number(right) - Number(left),
@@ -93,7 +160,7 @@ export class DungeonScene extends Phaser.Scene {
     );
     const moving = direction.lengthSq() > 0;
 
-    if (moving) {
+    if (!wasAttacking && moving) {
       if (Math.abs(direction.x) >= Math.abs(direction.y)) {
         this.facing = 'side';
         this.player.setFlipX(direction.x < 0);
@@ -102,14 +169,155 @@ export class DungeonScene extends Phaser.Scene {
         this.player.setFlipX(false);
       }
       direction.normalize().scale(PLAYER_SPEED);
+    } else if (!wasAttacking) {
+      direction.set(0, 0);
     }
 
-    this.player.anims.play(
-      `player-${moving ? 'walk' : 'idle'}-${this.facing}`,
+    const attackPressedSpace = Phaser.Input.Keyboard.JustDown(
+      this.attackKeySpace,
+    );
+    const attackPressedJ = Phaser.Input.Keyboard.JustDown(this.attackKeyJ);
+    if (
+      (attackPressedSpace || attackPressedJ) &&
+      this.time.now >= this.attackCooldownUntil
+    ) {
+      this.startAttack();
+    }
+
+    if (this.time.now < this.attackUntil) {
+      this.player.setVelocity(0, 0);
+    } else {
+      this.player.anims.play(
+        `player-${moving ? 'walk' : 'idle'}-${this.facing}`,
+        true,
+      );
+      this.player.setVelocity(direction.x, direction.y);
+    }
+
+    this.updateEnemies(delta);
+    this.checkDoorTransition();
+  }
+
+  private startAttack(): void {
+    this.attackCooldownUntil = this.time.now + PLAYER_ATTACK_COOLDOWN_MS;
+    this.attackUntil = this.time.now + PLAYER_ATTACK_DURATION_MS;
+    this.player.anims.play(`player-attack-${this.facing}`, true);
+    this.time.delayedCall(PLAYER_ATTACK_HIT_DELAY_MS, () => {
+      this.resolveSwordHit();
+    });
+  }
+
+  private resolveSwordHit(): void {
+    const facing = this.getFacingVector();
+
+    for (const child of this.enemies.getChildren()) {
+      const enemy = child as Phaser.Physics.Arcade.Sprite;
+      if (!enemy.active || enemy.getData('dead')) {
+        continue;
+      }
+
+      const offsetX = enemy.x - this.player.x;
+      const offsetY = enemy.y - this.player.y;
+      const distance = Math.hypot(offsetX, offsetY);
+      if (distance <= 0 || distance > PLAYER_ATTACK_RANGE) {
+        continue;
+      }
+
+      const alignment = (offsetX * facing.x + offsetY * facing.y) / distance;
+      if (alignment < PLAYER_ATTACK_ARC_DOT) {
+        continue;
+      }
+
+      if (this.isSwordPathBlocked(offsetX, offsetY, distance)) {
+        continue;
+      }
+
+      const kind = enemy.getData('enemyKind') as EnemyKind;
+      const roll = rollAttackDamage(this.playerStats);
+      this.damageEnemy(enemy, kind, roll.damage, roll.critical);
+    }
+  }
+
+  private getFacingVector(): Phaser.Math.Vector2 {
+    if (this.facing === 'up') {
+      return new Phaser.Math.Vector2(0, -1);
+    }
+
+    if (this.facing === 'down') {
+      return new Phaser.Math.Vector2(0, 1);
+    }
+
+    return new Phaser.Math.Vector2(this.player.flipX ? -1 : 1, 0);
+  }
+
+  private isSwordPathBlocked(
+    offsetX: number,
+    offsetY: number,
+    distance: number,
+  ): boolean {
+    const steps = Math.ceil(distance / (TILE_SIZE / 2));
+
+    for (let step = 1; step < steps; step++) {
+      const ratio = step / steps;
+      const tileX = Math.floor(
+        (this.player.x + offsetX * ratio) / TILE_SIZE,
+      );
+      const tileY = Math.floor(
+        (this.player.y + offsetY * ratio) / TILE_SIZE,
+      );
+      const tile = this.currentRoom.rows[tileY]?.[tileX];
+
+      if (tile === '#' || tile === 'C') {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  private damageEnemy(
+    enemy: Phaser.Physics.Arcade.Sprite,
+    kind: EnemyKind,
+    damage: number,
+    critical: boolean,
+  ): void {
+    const hp = (enemy.getData('hp') as number) - damage;
+    enemy.setData('hp', hp);
+    enemy.setTint(critical ? 0xffdf6e : 0xff7676);
+
+    this.time.delayedCall(90, () => {
+      if (enemy.active) {
+        enemy.clearTint();
+      }
+    });
+
+    if (hp <= 0) {
+      this.killEnemy(enemy, kind);
+    }
+  }
+
+  private killEnemy(
+    enemy: Phaser.Physics.Arcade.Sprite,
+    kind: EnemyKind,
+  ): void {
+    if (enemy.getData('dead')) {
+      return;
+    }
+
+    enemy.setData('dead', true);
+    enemy.setData('idleState', null);
+    enemy.setVelocity(0, 0);
+
+    const body = enemy.body as Phaser.Physics.Arcade.Body;
+    body.enable = false;
+    enemy.clearTint();
+    enemy.anims.play(
+      kind === 'skeleton' ? 'skeleton-death' : 'slime-death',
       true,
     );
-    this.player.setVelocity(direction.x, direction.y);
-    this.checkDoorTransition();
+    enemy.once(Phaser.Animations.Events.ANIMATION_COMPLETE, () => {
+      enemy.destroy();
+    });
   }
 
   private createPlayer(): void {
@@ -127,12 +335,13 @@ export class DungeonScene extends Phaser.Scene {
 
   private enterRoom(roomId: string, spawn: TileCoord): void {
     this.currentRoom = getLevelRoom(this.level, roomId);
+    this.attackUntil = 0;
+    this.attackCooldownUntil = 0;
     this.clearRoom();
     this.buildRoom(this.currentRoom);
     this.updateBackdrop(this.currentRoom);
     this.placePlayer(spawn);
     this.configureCamera(this.currentRoom);
-    this.updateHud();
   }
 
   private clearRoom(): void {
@@ -141,6 +350,7 @@ export class DungeonScene extends Phaser.Scene {
     }
     this.roomObjects = [];
     this.walls.clear(true, true);
+    this.enemies.clear(true, true);
   }
 
   private buildRoom(room: LevelRoom): void {
@@ -172,8 +382,6 @@ export class DungeonScene extends Phaser.Scene {
           if (door?.side === 'E' || door?.side === 'O') {
             image.setAngle(90);
           }
-        } else if (tile === 'E') {
-          this.addRoomImage(centerX, centerY, 'enemy', 5);
         } else if (tile === 'T') {
           this.addRoomImage(centerX, centerY, 'treasure', 5);
         } else if (tile === 'B') {
@@ -181,6 +389,290 @@ export class DungeonScene extends Phaser.Scene {
         }
       }
     }
+
+    this.spawnEnemies(room);
+  }
+
+  private spawnEnemies(room: LevelRoom): void {
+    const groups = room.spawnGroups;
+    if (!groups) {
+      return;
+    }
+
+    for (const tile of groups.melee) {
+      this.spawnEnemy('slime', tile);
+    }
+    for (const tile of groups.ranged) {
+      this.spawnEnemy('skeleton', tile);
+    }
+  }
+
+  private spawnEnemy(kind: EnemyKind, tile: TileCoord): void {
+    const x = tile.x * TILE_SIZE + TILE_SIZE / 2;
+    const y = tile.y * TILE_SIZE + TILE_SIZE / 2 + 2;
+    const enemy = this.enemies.create(
+      x,
+      y,
+      kind,
+    ) as Phaser.Physics.Arcade.Sprite;
+
+    enemy.setOrigin(0.5, ENEMY_ORIGIN_Y[kind]);
+    enemy.setDepth(5);
+    enemy.setCollideWorldBounds(true);
+    enemy.setData('enemyKind', kind);
+    enemy.setData('facing', 'down');
+    enemy.setData('flipX', false);
+    enemy.setData('hp', ENEMY_MAX_HP[kind]);
+    enemy.setData('maxHp', ENEMY_MAX_HP[kind]);
+    enemy.setData('dead', false);
+
+    const idlePattern: IdlePattern =
+      kind === 'skeleton'
+        ? 'circle'
+        : (tile.x + tile.y) % 2 === 0
+          ? 'horizontal'
+          : 'vertical';
+    enemy.setData('idlePattern', idlePattern);
+
+    const body = enemy.body as Phaser.Physics.Arcade.Body;
+    body.setSize(10, kind === 'slime' ? 6 : 8);
+    body.setOffset(kind === 'slime' ? 11 : 12, kind === 'slime' ? 17 : 21);
+
+    enemy.anims.play(kind === 'skeleton' ? 'skeleton-idle' : 'slime-idle-down');
+  }
+
+  private updateEnemies(delta: number): void {
+    for (const child of this.enemies.getChildren()) {
+      const enemy = child as Phaser.Physics.Arcade.Sprite;
+      if (!enemy.active || enemy.getData('dead')) {
+        continue;
+      }
+
+      const kind = enemy.getData('enemyKind') as EnemyKind;
+      this.updateChaser(enemy, kind, delta);
+    }
+  }
+
+  private updateChaser(
+    enemy: Phaser.Physics.Arcade.Sprite,
+    kind: EnemyKind,
+    delta: number,
+  ): void {
+    const offsetX = this.player.x - enemy.x;
+    const offsetY = this.player.y - enemy.y;
+    const distance = Math.hypot(offsetX, offsetY);
+
+    if (distance > 0 && distance <= ENEMY_DETECTION_RANGE) {
+      enemy.setData('idleState', null);
+      const speed = ENEMY_SPEED[kind];
+      const velocityX = (offsetX / distance) * speed;
+      const velocityY = (offsetY / distance) * speed;
+      enemy.setVelocity(velocityX, velocityY);
+      this.playEnemyAnimation(enemy, kind, velocityX, velocityY, true);
+      return;
+    }
+
+    this.updateIdleMovement(enemy, kind, delta);
+  }
+
+  private updateIdleMovement(
+    enemy: Phaser.Physics.Arcade.Sprite,
+    kind: EnemyKind,
+    delta: number,
+  ): void {
+    let state = enemy.getData('idleState') as EnemyIdleState | null | undefined;
+    if (!state) {
+      state = this.startIdleMovement(enemy);
+    }
+
+    const frameDelta = Math.min(delta, 50);
+    const speed = ENEMY_IDLE_SPEED[kind];
+    const body = enemy.body as Phaser.Physics.Arcade.Body;
+    const blocked =
+      body.blocked.left ||
+      body.blocked.right ||
+      body.blocked.up ||
+      body.blocked.down;
+    const expectedMovement = speed * (frameDelta / 1000);
+    const moved = Math.hypot(enemy.x - state.lastX, enemy.y - state.lastY);
+
+    if (blocked || moved < Math.max(0.04, expectedMovement * 0.25)) {
+      state.stuckMs += frameDelta;
+    } else {
+      state.stuckMs = 0;
+      state.stuckCount = 0;
+    }
+
+    state.lastX = enemy.x;
+    state.lastY = enemy.y;
+
+    if (state.stuckMs >= ENEMY_IDLE_STUCK_MS) {
+      this.breakIdleStuck(enemy, state);
+    }
+
+    if (state.pattern === 'circle') {
+      const angularSpeed = (Math.PI * 2) / ENEMY_IDLE_CIRCLE_PERIOD_SECONDS;
+      state.angle += angularSpeed * (frameDelta / 1000) * state.direction;
+      state.targetX =
+        state.anchorX + Math.cos(state.angle) * ENEMY_IDLE_RADIUS;
+      state.targetY =
+        state.anchorY + Math.sin(state.angle) * ENEMY_IDLE_RADIUS;
+    } else {
+      const targetDistance = Math.hypot(
+        state.targetX - enemy.x,
+        state.targetY - enemy.y,
+      );
+      if (targetDistance < 0.75) {
+        this.reverseIdlePatrol(state);
+      }
+    }
+
+    const offsetX = state.targetX - enemy.x;
+    const offsetY = state.targetY - enemy.y;
+    const distance = Math.hypot(offsetX, offsetY);
+
+    if (distance > 0.01) {
+      const velocityX = (offsetX / distance) * speed;
+      const velocityY = (offsetY / distance) * speed;
+      enemy.setVelocity(velocityX, velocityY);
+      this.playEnemyAnimation(enemy, kind, velocityX, velocityY, true);
+      return;
+    }
+
+    enemy.setVelocity(0, 0);
+    this.playEnemyAnimation(enemy, kind, 0, 0, false);
+  }
+
+  private startIdleMovement(
+    enemy: Phaser.Physics.Arcade.Sprite,
+  ): EnemyIdleState {
+    const pattern =
+      (enemy.getData('idlePattern') as IdlePattern | undefined) ?? 'horizontal';
+    const bounds = this.physics.world.bounds;
+    const margin = ENEMY_IDLE_RADIUS;
+    const state: EnemyIdleState = {
+      anchorX: Phaser.Math.Clamp(
+        enemy.x,
+        bounds.left + margin,
+        bounds.right - margin,
+      ),
+      anchorY: Phaser.Math.Clamp(
+        enemy.y,
+        bounds.top + margin,
+        bounds.bottom - margin,
+      ),
+      pattern,
+      direction: 1,
+      angle: 0,
+      targetX: 0,
+      targetY: 0,
+      stuckMs: 0,
+      stuckCount: 0,
+      lastX: enemy.x,
+      lastY: enemy.y,
+    };
+
+    this.setIdleTarget(state);
+    enemy.setData('idleState', state);
+    return state;
+  }
+
+  private setIdleTarget(state: EnemyIdleState): void {
+    if (state.pattern === 'horizontal') {
+      state.targetX = state.anchorX + state.direction * ENEMY_IDLE_RADIUS;
+      state.targetY = state.anchorY;
+      return;
+    }
+
+    if (state.pattern === 'vertical') {
+      state.targetX = state.anchorX;
+      state.targetY = state.anchorY + state.direction * ENEMY_IDLE_RADIUS;
+      return;
+    }
+
+    state.targetX = state.anchorX + Math.cos(state.angle) * ENEMY_IDLE_RADIUS;
+    state.targetY = state.anchorY + Math.sin(state.angle) * ENEMY_IDLE_RADIUS;
+  }
+
+  private reverseIdlePatrol(state: EnemyIdleState): void {
+    state.direction = state.direction === 1 ? -1 : 1;
+    state.stuckMs = 0;
+    state.stuckCount = 0;
+    this.setIdleTarget(state);
+  }
+
+  private breakIdleStuck(
+    enemy: Phaser.Physics.Arcade.Sprite,
+    state: EnemyIdleState,
+  ): void {
+    state.stuckMs = 0;
+    state.stuckCount += 1;
+
+    if (state.pattern === 'circle') {
+      state.direction = state.direction === 1 ? -1 : 1;
+      state.angle += Math.PI / 2;
+
+      if (state.stuckCount >= 3) {
+        state.pattern = 'horizontal';
+        state.anchorX = enemy.x;
+        state.anchorY = enemy.y;
+        state.direction = 1;
+        state.angle = 0;
+        state.stuckCount = 0;
+      }
+    } else {
+      state.direction = state.direction === 1 ? -1 : 1;
+
+      if (state.stuckCount >= 3) {
+        state.pattern =
+          state.pattern === 'horizontal' ? 'vertical' : 'horizontal';
+        state.anchorX = enemy.x;
+        state.anchorY = enemy.y;
+        state.direction = 1;
+        state.stuckCount = 0;
+      }
+    }
+
+    this.setIdleTarget(state);
+  }
+
+  private playEnemyAnimation(
+    enemy: Phaser.Physics.Arcade.Sprite,
+    kind: EnemyKind,
+    directionX: number,
+    directionY: number,
+    moving: boolean,
+  ): void {
+    if (kind === 'skeleton') {
+      if (directionX !== 0) {
+        enemy.setData('flipX', directionX < 0);
+      }
+      const flipX = (enemy.getData('flipX') as boolean | undefined) ?? false;
+      enemy.setFlipX(flipX);
+      enemy.anims.play(`skeleton-${moving ? 'walk' : 'idle'}`, true);
+      return;
+    }
+
+    let facing: Facing;
+    let flipX: boolean;
+
+    if (directionX === 0 && directionY === 0) {
+      facing = (enemy.getData('facing') as Facing | undefined) ?? 'down';
+      flipX = (enemy.getData('flipX') as boolean | undefined) ?? false;
+    } else if (Math.abs(directionX) >= Math.abs(directionY)) {
+      facing = 'side';
+      flipX = directionX < 0;
+      enemy.setData('facing', facing);
+      enemy.setData('flipX', flipX);
+    } else {
+      facing = directionY < 0 ? 'up' : 'down';
+      flipX = false;
+      enemy.setData('facing', facing);
+      enemy.setData('flipX', flipX);
+    }
+
+    enemy.setFlipX(flipX);
+    enemy.anims.play(`slime-${moving ? 'walk' : 'idle'}-${facing}`, true);
   }
 
   private addRoomImage(
@@ -282,16 +774,5 @@ export class DungeonScene extends Phaser.Scene {
 
   private handleResize(): void {
     this.configureCamera(this.currentRoom);
-  }
-
-  private updateHud(): void {
-    const hud = document.getElementById('hud');
-    if (!hud) {
-      return;
-    }
-
-    const room = this.currentRoom;
-    const doors = room.doors.map((door) => door.side).join(' ');
-    hud.textContent = `Semilla: ${this.level.seed}\nSala ${room.id} · ${ROOM_LABELS[room.type]} · ${room.width}x${room.height}\nPuertas: ${doors}`;
   }
 }
