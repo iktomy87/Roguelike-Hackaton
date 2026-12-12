@@ -50,8 +50,8 @@ const ENEMY_ORIGIN_Y: Record<EnemyKind, number> = {
 };
 
 const ENEMY_MAX_HP: Record<EnemyKind, number> = {
-  slime: 40,
-  skeleton: 60,
+  slime: 60,
+  skeleton: 100,
 };
 const ENEMY_SPEED: Record<EnemyKind, number> = {
   slime: 36,
@@ -140,10 +140,21 @@ export class DungeonScene extends Phaser.Scene {
       Phaser.Input.Keyboard.KeyCodes.SPACE,
       Phaser.Input.Keyboard.KeyCodes.J,
     ]);
+    this.input.mouse?.disableContextMenu();
+    this.input.on(
+      Phaser.Input.Events.POINTER_DOWN,
+      this.handlePointerDown,
+      this,
+    );
 
     this.scale.on(Phaser.Scale.Events.RESIZE, this.handleResize, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off(Phaser.Scale.Events.RESIZE, this.handleResize, this);
+      this.input.off(
+        Phaser.Input.Events.POINTER_DOWN,
+        this.handlePointerDown,
+        this,
+      );
     });
   }
 
@@ -177,11 +188,8 @@ export class DungeonScene extends Phaser.Scene {
       this.attackKeySpace,
     );
     const attackPressedJ = Phaser.Input.Keyboard.JustDown(this.attackKeyJ);
-    if (
-      (attackPressedSpace || attackPressedJ) &&
-      this.time.now >= this.attackCooldownUntil
-    ) {
-      this.startAttack();
+    if (attackPressedSpace || attackPressedJ) {
+      this.tryAttack();
     }
 
     if (this.time.now < this.attackUntil) {
@@ -196,6 +204,39 @@ export class DungeonScene extends Phaser.Scene {
 
     this.updateEnemies(delta);
     this.checkDoorTransition();
+  }
+
+  private handlePointerDown(pointer: Phaser.Input.Pointer): void {
+    if (pointer.leftButtonDown()) {
+      this.tryAttack(pointer);
+    }
+  }
+
+  private tryAttack(pointer?: Phaser.Input.Pointer): void {
+    if (this.time.now < this.attackCooldownUntil) {
+      return;
+    }
+
+    if (pointer) {
+      this.facePointer(pointer);
+    }
+
+    this.startAttack();
+  }
+
+  private facePointer(pointer: Phaser.Input.Pointer): void {
+    const worldPoint = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+    const offsetX = worldPoint.x - this.player.x;
+    const offsetY = worldPoint.y - this.player.y;
+
+    if (Math.abs(offsetX) >= Math.abs(offsetY)) {
+      this.facing = 'side';
+      this.player.setFlipX(offsetX < 0);
+      return;
+    }
+
+    this.facing = offsetY < 0 ? 'up' : 'down';
+    this.player.setFlipX(false);
   }
 
   private startAttack(): void {
