@@ -242,6 +242,33 @@ describe('createLevel', () => {
     }
   });
 
+  it('mantiene a los enemigos lejos de las puertas y del spawn', () => {
+    const level = createLevel();
+    const minimumDistance = 4;
+
+    for (const room of level.rooms) {
+      const groups = room.spawnGroups;
+      if (!groups) {
+        continue;
+      }
+
+      const safePoints = [
+        ...room.doors,
+        ...room.doors.map((door) => getDoorEntryPoint(door)),
+        ...(room.spawn ? [room.spawn] : []),
+      ];
+      const spawns = [...groups.melee, ...groups.ranged];
+
+      for (const spawn of spawns) {
+        for (const point of safePoints) {
+          expect(
+            Math.hypot(point.x - spawn.x, point.y - spawn.y),
+          ).toBeGreaterThanOrEqual(minimumDistance);
+        }
+      }
+    }
+  });
+
   it('usa el mapa fijo pero conserva la semilla indicada', () => {
     const custom = createLevel('demo');
 
