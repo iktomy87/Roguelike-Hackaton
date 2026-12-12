@@ -6,6 +6,7 @@ import {
   getDoorAt,
   getDoorTransition,
   getLevelRoom,
+  healPlayer,
   isPlayerAlive,
   LEVEL_SEED,
   rollAttackDamage,
@@ -71,6 +72,10 @@ const ENEMY_ATTACK_ANIM_MS = 600;
 const PLAYER_HIT_INVULNERABILITY_MS = 700;
 const COIN_DROP_CHANCE = 0.6;
 const COIN_DROP_SCALE = 0.5;
+const FOOD_DROP_CHANCE_WOUNDED = 0.3;
+const FOOD_DROP_CHANCE_LOW = 0.6;
+const FOOD_DROP_SCALE = 0.75;
+const HEART_COUNT = 3;
 const ENEMY_SPEED: Record<EnemyKind, number> = {
   slime: 36,
   skeleton: 12,
@@ -98,6 +103,7 @@ export class DungeonScene extends Phaser.Scene {
   private walls!: Phaser.Physics.Arcade.StaticGroup;
   private enemies!: Phaser.Physics.Arcade.Group;
   private coins!: Phaser.Physics.Arcade.Group;
+  private foods!: Phaser.Physics.Arcade.Group;
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
   private wasd!: MovementKeys;
   private attackKeySpace!: Phaser.Input.Keyboard.Key;
@@ -135,6 +141,7 @@ export class DungeonScene extends Phaser.Scene {
     this.walls = this.physics.add.staticGroup();
     this.enemies = this.physics.add.group();
     this.coins = this.physics.add.group();
+    this.foods = this.physics.add.group();
     this.backdrop = this.add
       .tileSprite(0, 0, TILE_SIZE, TILE_SIZE, 'bedrock')
       .setDepth(-10);
@@ -146,6 +153,9 @@ export class DungeonScene extends Phaser.Scene {
     this.physics.add.collider(this.enemies, this.enemies);
     this.physics.add.overlap(this.player, this.coins, (_player, coin) => {
       this.collectCoin(coin as Phaser.Physics.Arcade.Sprite);
+    });
+    this.physics.add.overlap(this.player, this.foods, (_player, food) => {
+      this.collectFood(food as Phaser.Physics.Arcade.Sprite);
     });
 
     const startRoom = getLevelRoom(this.level, this.level.startRoomId);
@@ -439,6 +449,10 @@ export class DungeonScene extends Phaser.Scene {
       this.spawnCoin(enemy.x, enemy.y);
     }
 
+    if (Math.random() < this.getFoodDropChance()) {
+      this.spawnFood(enemy.x + 6, enemy.y);
+    }
+
     enemy.clearTint();
     enemy.anims.play(
       kind === 'skeleton' ? 'skeleton-death' : 'slime-death',
@@ -488,6 +502,67 @@ export class DungeonScene extends Phaser.Scene {
     });
   }
 
+  private getFoodDropChance(): number {
+    const { hp, maxHp } = this.playerStats;
+    if (hp >= maxHp) {
+      return 0;
+    }
+
+    return hp <= maxHp / 2
+      ? FOOD_DROP_CHANCE_LOW
+      : FOOD_DROP_CHANCE_WOUNDED;
+  }
+
+  private spawnFood(x: number, y: number): void {
+    const food = this.foods.create(
+      x,
+      y - 4,
+      'food-meat',
+    ) as Phaser.Physics.Arcade.Sprite;
+    food.setDepth(4);
+    food.setScale(FOOD_DROP_SCALE);
+    food.setData('collected', false);
+
+    const body = food.body as Phaser.Physics.Arcade.Body;
+    body.setSize(16, 16);
+    body.setAllowGravity(false);
+    body.setImmovable(true);
+  }
+
+  private collectFood(food: Phaser.Physics.Arcade.Sprite): void {
+    if (
+      !food.active ||
+      food.getData('collected') ||
+      !isPlayerAlive(this.playerStats)
+    ) {
+      return;
+    }
+
+    food.setData('collected', true);
+    const body = food.body as Phaser.Physics.Arcade.Body;
+    body.enable = false;
+
+    const healAmount = Math.ceil(
+      this.playerStats.maxHp / HEART_COUNT,
+    );
+    const healed = healPlayer(this.playerStats, healAmount);
+    if (healed > 0) {
+      this.registry.set('playerStats', this.playerStats);
+    }
+
+    this.tweens.add({
+      targets: food,
+      y: food.y - 8,
+      alpha: 0,
+      duration: 180,
+      onComplete: () => {
+        if (food.active) {
+          food.destroy();
+        }
+      },
+    });
+  }
+
   private createPlayer(): void {
     this.player = this.physics.add.sprite(TILE_SIZE / 2, TILE_SIZE / 2, 'player');
     this.player.setOrigin(0.5, 0.875);
@@ -520,6 +595,7 @@ export class DungeonScene extends Phaser.Scene {
     this.walls.clear(true, true);
     this.enemies.clear(true, true);
     this.coins.clear(true, true);
+    this.foods.clear(true, true);
   }
 
   private buildRoom(room: LevelRoom): void {

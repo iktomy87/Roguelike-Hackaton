@@ -8,6 +8,7 @@ import skeletonHurtUrl from '../../../../sprites/characters/Skeleton/skeleton_hu
 import skeletonDeathUrl from '../../../../sprites/characters/Skeleton/skeleton_death.png';
 import goldSpinUrl from '../../../../sprites/objects/Gold/gold_spin.png';
 import goldCollectUrl from '../../../../sprites/objects/Gold/gold_collect.png';
+import meatUrl from '../../../../sprites/objects/items/meat.png';
 import heartEmptyUrl from '../../../../sprites/GUI/HUD Containers/Heart Red/empty.png';
 import heartFullUrl from '../../../../sprites/GUI/HUD Containers/Heart Red/full.png';
 import heartHalfUrl from '../../../../sprites/GUI/HUD Containers/Heart Red/half.png';
@@ -111,6 +112,7 @@ export class BootScene extends Phaser.Scene {
       });
     }
 
+    this.load.image('food-meat', meatUrl);
     this.load.image('hud-heart-empty', heartEmptyUrl);
     this.load.image('hud-heart-half', heartHalfUrl);
     this.load.image('hud-heart-full', heartFullUrl);
