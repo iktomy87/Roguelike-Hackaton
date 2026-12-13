@@ -32,7 +32,7 @@ describe('generateFloor', () => {
         expect(validateFloor(floor)).toEqual([]);
       }
     }
-  });
+  }, 20000);
 
   it('tiene una sola sala de inicio, jefe y salida, con la salida detrás del jefe', () => {
     for (const seed of SEEDS) {

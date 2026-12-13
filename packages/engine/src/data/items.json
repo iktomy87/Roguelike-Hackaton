@@ -1,0 +1,653 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "onigiri",
+      "name": "Onigiri",
+      "description": "Un bocado rápido: recupera 12 de vida.",
+      "icon": "onigiri",
+      "rarity": "common",
+      "dropWeight": 30,
+      "kind": "consumable",
+      "tier": "snack",
+      "effects": [
+        {
+          "type": "heal",
+          "flat": 12
+        }
+      ]
+    },
+    {
+      "id": "watermelon",
+      "name": "Rodaja de sandía",
+      "description": "Fresca y dulce: recupera 18 de vida.",
+      "icon": "watermelon",
+      "rarity": "common",
+      "dropWeight": 24,
+      "kind": "consumable",
+      "tier": "snack",
+      "effects": [
+        {
+          "type": "heal",
+          "flat": 18
+        }
+      ]
+    },
+    {
+      "id": "cookies",
+      "name": "Galletas de miel",
+      "description": "Un poco de vida ahora y un hilo de recuperación después.",
+      "icon": "cookies",
+      "rarity": "common",
+      "dropWeight": 22,
+      "kind": "consumable",
+      "tier": "snack",
+      "effects": [
+        {
+          "type": "heal",
+          "flat": 6
+        },
+        {
+          "type": "regen",
+          "amount": 10,
+          "durationMs": 5000,
+          "tickMs": 1000
+        }
+      ]
+    },
+    {
+      "id": "sandwich",
+      "name": "Sándwich",
+      "description": "Plato moderado: recupera 30 de vida.",
+      "icon": "sandwich",
+      "rarity": "common",
+      "dropWeight": 16,
+      "kind": "consumable",
+      "tier": "meal",
+      "effects": [
+        {
+          "type": "heal",
+          "flat": 30
+        }
+      ]
+    },
+    {
+      "id": "veggie",
+      "name": "Ensalada fresca",
+      "description": "Recupera 20 de vida y refuerza la defensa un rato.",
+      "icon": "veggie",
+      "rarity": "uncommon",
+      "dropWeight": 12,
+      "kind": "consumable",
+      "tier": "meal",
+      "effects": [
+        {
+          "type": "heal",
+          "flat": 20
+        },
+        {
+          "type": "buff",
+          "label": "Vigor",
+          "modifiers": [
+            {
+              "stat": "defense",
+              "op": "add",
+              "value": 1
+            }
+          ],
+          "durationMs": 15000
+        }
+      ]
+    },
+    {
+      "id": "herb",
+      "name": "Hierba curativa",
+      "description": "Regenera 24 de vida durante 8 segundos.",
+      "icon": "herb",
+      "rarity": "uncommon",
+      "dropWeight": 12,
+      "kind": "consumable",
+      "tier": "snack",
+      "effects": [
+        {
+          "type": "regen",
+          "amount": 24,
+          "durationMs": 8000,
+          "tickMs": 1000
+        }
+      ]
+    },
+    {
+      "id": "meat",
+      "name": "Filete asado",
+      "description": "Comida abundante: recupera 55 de vida, pero te deja pesado un momento.",
+      "icon": "meat",
+      "rarity": "uncommon",
+      "dropWeight": 8,
+      "minFloor": 2,
+      "kind": "consumable",
+      "tier": "feast",
+      "effects": [
+        {
+          "type": "heal",
+          "flat": 55
+        },
+        {
+          "type": "buff",
+          "label": "Empachado",
+          "modifiers": [
+            {
+              "stat": "moveSpeed",
+              "op": "percent",
+              "value": -0.12
+            }
+          ],
+          "durationMs": 8000
+        }
+      ]
+    },
+    {
+      "id": "green_mushroom",
+      "name": "Hongo del bosque",
+      "description": "Recupera 15 de vida y da fuerza, pero entorpece las piernas.",
+      "icon": "green_mushroom",
+      "rarity": "rare",
+      "dropWeight": 5,
+      "minFloor": 2,
+      "kind": "consumable",
+      "tier": "meal",
+      "effects": [
+        {
+          "type": "heal",
+          "flat": 15
+        },
+        {
+          "type": "buff",
+          "label": "Frenesí",
+          "modifiers": [
+            {
+              "stat": "attackDamage",
+              "op": "percent",
+              "value": 0.2
+            }
+          ],
+          "durationMs": 12000
+        },
+        {
+          "type": "buff",
+          "label": "Piernas pesadas",
+          "modifiers": [
+            {
+              "stat": "moveSpeed",
+              "op": "percent",
+              "value": -0.2
+            }
+          ],
+          "durationMs": 12000
+        }
+      ]
+    },
+    {
+      "id": "hp_potion",
+      "name": "Poción de vida",
+      "description": "Restaura la mitad de tu vida máxima.",
+      "icon": "hp_potion",
+      "rarity": "rare",
+      "dropWeight": 6,
+      "minFloor": 2,
+      "kind": "consumable",
+      "tier": "potion",
+      "effects": [
+        {
+          "type": "heal",
+          "percentMax": 0.5
+        }
+      ]
+    },
+    {
+      "id": "ring_strength",
+      "name": "Anillo de fuerza",
+      "description": "+10 % de daño de ataque.",
+      "icon": "ring_01",
+      "rarity": "common",
+      "dropWeight": 14,
+      "kind": "relic",
+      "modifiers": [
+        {
+          "stat": "attackDamage",
+          "op": "percent",
+          "value": 0.1
+        }
+      ],
+      "maxStacks": 3
+    },
+    {
+      "id": "ring_stone",
+      "name": "Anillo de piedra",
+      "description": "+1 de defensa.",
+      "icon": "ring_02",
+      "rarity": "common",
+      "dropWeight": 14,
+      "kind": "relic",
+      "modifiers": [
+        {
+          "stat": "defense",
+          "op": "add",
+          "value": 1
+        }
+      ],
+      "maxStacks": 3
+    },
+    {
+      "id": "amulet_vital",
+      "name": "Amuleto vital",
+      "description": "+15 de vida máxima y cura lo ganado.",
+      "icon": "necklace_01",
+      "rarity": "common",
+      "dropWeight": 12,
+      "kind": "relic",
+      "modifiers": [
+        {
+          "stat": "maxHp",
+          "op": "add",
+          "value": 15
+        }
+      ],
+      "healOnGain": "gained",
+      "maxStacks": 3
+    },
+    {
+      "id": "pendant_titan",
+      "name": "Colgante del titán",
+      "description": "+20 % de vida máxima y cura lo ganado.",
+      "icon": "necklace_02",
+      "rarity": "rare",
+      "dropWeight": 5,
+      "minFloor": 2,
+      "kind": "relic",
+      "modifiers": [
+        {
+          "stat": "maxHp",
+          "op": "percent",
+          "value": 0.2
+        }
+      ],
+      "healOnGain": "gained",
+      "maxStacks": 2
+    },
+    {
+      "id": "clover",
+      "name": "Trébol de cuatro hojas",
+      "description": "+6 % de probabilidad de crítico.",
+      "icon": "clover_leaf",
+      "rarity": "uncommon",
+      "dropWeight": 10,
+      "kind": "relic",
+      "modifiers": [
+        {
+          "stat": "critChance",
+          "op": "add",
+          "value": 0.06
+        }
+      ],
+      "maxStacks": 4
+    },
+    {
+      "id": "hunter_glasses",
+      "name": "Lentes del cazador",
+      "description": "+0.25 al multiplicador de crítico.",
+      "icon": "glasses",
+      "rarity": "uncommon",
+      "dropWeight": 8,
+      "kind": "relic",
+      "modifiers": [
+        {
+          "stat": "critMultiplier",
+          "op": "add",
+          "value": 0.25
+        }
+      ],
+      "maxStacks": 3
+    },
+    {
+      "id": "light_boots",
+      "name": "Botas ligeras",
+      "description": "+10 % de velocidad de movimiento.",
+      "icon": "boots_01",
+      "rarity": "uncommon",
+      "dropWeight": 8,
+      "kind": "relic",
+      "modifiers": [
+        {
+          "stat": "moveSpeed",
+          "op": "percent",
+          "value": 0.1
+        }
+      ],
+      "maxStacks": 2
+    },
+    {
+      "id": "combat_glove",
+      "name": "Guante de combate",
+      "description": "+12 % de velocidad de ataque.",
+      "icon": "glove_01",
+      "rarity": "uncommon",
+      "dropWeight": 8,
+      "kind": "relic",
+      "modifiers": [
+        {
+          "stat": "attackSpeed",
+          "op": "percent",
+          "value": 0.12
+        }
+      ],
+      "maxStacks": 2
+    },
+    {
+      "id": "leather_armor",
+      "name": "Coraza de cuero",
+      "description": "+1 de defensa y +5 de vida máxima.",
+      "icon": "leather_armor",
+      "rarity": "common",
+      "dropWeight": 10,
+      "kind": "relic",
+      "modifiers": [
+        {
+          "stat": "defense",
+          "op": "add",
+          "value": 1
+        },
+        {
+          "stat": "maxHp",
+          "op": "add",
+          "value": 5
+        }
+      ],
+      "healOnGain": "gained",
+      "maxStacks": 1
+    },
+    {
+      "id": "iron_armor",
+      "name": "Armadura de hierro",
+      "description": "+3 de defensa, pero -5 % de velocidad de movimiento.",
+      "icon": "iron_armor",
+      "rarity": "rare",
+      "dropWeight": 4,
+      "minFloor": 2,
+      "kind": "relic",
+      "modifiers": [
+        {
+          "stat": "defense",
+          "op": "add",
+          "value": 3
+        },
+        {
+          "stat": "moveSpeed",
+          "op": "percent",
+          "value": -0.05
+        }
+      ],
+      "maxStacks": 1
+    },
+    {
+      "id": "warrior_circlet",
+      "name": "Diadema del guerrero",
+      "description": "+8 % de daño y +10 de vida máxima.",
+      "icon": "circlet",
+      "rarity": "rare",
+      "dropWeight": 4,
+      "minFloor": 2,
+      "kind": "relic",
+      "modifiers": [
+        {
+          "stat": "attackDamage",
+          "op": "percent",
+          "value": 0.08
+        },
+        {
+          "stat": "maxHp",
+          "op": "add",
+          "value": 10
+        }
+      ],
+      "healOnGain": "gained",
+      "maxStacks": 1
+    },
+    {
+      "id": "glowing_dust",
+      "name": "Polvo brillante",
+      "description": "+10 % de probabilidad de aplicar el estado del arma.",
+      "icon": "glowing_dust",
+      "rarity": "uncommon",
+      "dropWeight": 7,
+      "kind": "relic",
+      "modifiers": [
+        {
+          "stat": "statusChance",
+          "op": "add",
+          "value": 0.1
+        }
+      ],
+      "maxStacks": 3
+    },
+    {
+      "id": "wooden_shield",
+      "name": "Escudo de madera",
+      "description": "+2 de defensa.",
+      "icon": "wooden_shield",
+      "rarity": "common",
+      "dropWeight": 9,
+      "kind": "relic",
+      "modifiers": [
+        {
+          "stat": "defense",
+          "op": "add",
+          "value": 2
+        }
+      ],
+      "maxStacks": 1
+    },
+    {
+      "id": "arcane_tome",
+      "name": "Tomo arcano",
+      "description": "+15 % de daño y +10 % de probabilidad de estado.",
+      "icon": "book",
+      "rarity": "legendary",
+      "dropWeight": 1.5,
+      "minFloor": 3,
+      "kind": "relic",
+      "modifiers": [
+        {
+          "stat": "attackDamage",
+          "op": "percent",
+          "value": 0.15
+        },
+        {
+          "stat": "statusChance",
+          "op": "add",
+          "value": 0.1
+        }
+      ],
+      "maxStacks": 1
+    },
+    {
+      "id": "sword_iron",
+      "name": "Espada de hierro",
+      "description": "Equilibrada y fiable.",
+      "icon": "sword_01",
+      "rarity": "common",
+      "dropWeight": 0,
+      "kind": "weapon",
+      "damage": 20,
+      "critChance": 0.05,
+      "critMultiplier": 2,
+      "attackCooldownMs": 300,
+      "range": 36,
+      "statusChance": 0
+    },
+    {
+      "id": "sword_stone",
+      "name": "Espada de piedra",
+      "description": "Rápida pero algo débil.",
+      "icon": "stone sword",
+      "rarity": "common",
+      "dropWeight": 12,
+      "kind": "weapon",
+      "damage": 16,
+      "critChance": 0.05,
+      "critMultiplier": 2,
+      "attackCooldownMs": 240,
+      "range": 34,
+      "statusChance": 0
+    },
+    {
+      "id": "sword_golden",
+      "name": "Espada dorada",
+      "description": "20 % de prender fuego al enemigo.",
+      "icon": "sword_02",
+      "rarity": "uncommon",
+      "dropWeight": 8,
+      "minFloor": 2,
+      "kind": "weapon",
+      "damage": 24,
+      "critChance": 0.08,
+      "critMultiplier": 2,
+      "attackCooldownMs": 320,
+      "range": 38,
+      "statusChance": 0.2,
+      "statusEffect": {
+        "kind": "dot",
+        "id": "burn",
+        "durationMs": 3000,
+        "tickMs": 500,
+        "damagePerTick": 3,
+        "maxStacks": 1,
+        "tint": 16742970
+      }
+    },
+    {
+      "id": "spear_ember",
+      "name": "Lanza de brasas",
+      "description": "Largo alcance; 30 % de quemar.",
+      "icon": "spear_01",
+      "rarity": "uncommon",
+      "dropWeight": 8,
+      "minFloor": 2,
+      "kind": "weapon",
+      "damage": 22,
+      "critChance": 0.05,
+      "critMultiplier": 2,
+      "attackCooldownMs": 380,
+      "range": 48,
+      "statusChance": 0.3,
+      "statusEffect": {
+        "kind": "dot",
+        "id": "burn",
+        "durationMs": 4000,
+        "tickMs": 500,
+        "damagePerTick": 3,
+        "maxStacks": 1,
+        "tint": 16742970
+      }
+    },
+    {
+      "id": "spear_frost",
+      "name": "Lanza de escarcha",
+      "description": "Largo alcance; 25 % de congelar brevemente y ralentizar.",
+      "icon": "spear_02",
+      "rarity": "rare",
+      "dropWeight": 5,
+      "minFloor": 3,
+      "kind": "weapon",
+      "damage": 20,
+      "critChance": 0.05,
+      "critMultiplier": 2,
+      "attackCooldownMs": 380,
+      "range": 48,
+      "statusChance": 0.25,
+      "statusEffect": {
+        "kind": "slow",
+        "id": "freeze",
+        "durationMs": 3000,
+        "moveMultiplier": 0.5,
+        "attackMultiplier": 0.6,
+        "freezeMs": 600,
+        "tint": 10476799
+      }
+    },
+    {
+      "id": "wand_frost",
+      "name": "Varita glacial",
+      "description": "Ataques rápidos con 40 % de enfriar.",
+      "icon": "wand_01",
+      "rarity": "uncommon",
+      "dropWeight": 6,
+      "minFloor": 2,
+      "kind": "weapon",
+      "damage": 14,
+      "critChance": 0.05,
+      "critMultiplier": 2,
+      "attackCooldownMs": 220,
+      "range": 42,
+      "statusChance": 0.4,
+      "statusEffect": {
+        "kind": "slow",
+        "id": "chill",
+        "durationMs": 2500,
+        "moveMultiplier": 0.65,
+        "attackMultiplier": 0.8,
+        "tint": 12904703
+      }
+    },
+    {
+      "id": "wand_ember",
+      "name": "Varita ígnea",
+      "description": "Ataques rápidos con 35 % de quemar.",
+      "icon": "wand_02",
+      "rarity": "uncommon",
+      "dropWeight": 6,
+      "minFloor": 2,
+      "kind": "weapon",
+      "damage": 15,
+      "critChance": 0.06,
+      "critMultiplier": 2,
+      "attackCooldownMs": 240,
+      "range": 42,
+      "statusChance": 0.35,
+      "statusEffect": {
+        "kind": "dot",
+        "id": "burn",
+        "durationMs": 3500,
+        "tickMs": 350,
+        "damagePerTick": 2,
+        "maxStacks": 1,
+        "tint": 16742970
+      }
+    },
+    {
+      "id": "scythe_venom",
+      "name": "Guadaña envenenada",
+      "description": "Lenta y larga; 30 % de envenenar (se apila hasta 3).",
+      "icon": "hi_quality_scethe",
+      "rarity": "rare",
+      "dropWeight": 4,
+      "minFloor": 3,
+      "kind": "weapon",
+      "damage": 28,
+      "critChance": 0.1,
+      "critMultiplier": 2.2,
+      "attackCooldownMs": 520,
+      "range": 54,
+      "statusChance": 0.3,
+      "statusEffect": {
+        "kind": "dot",
+        "id": "poison",
+        "durationMs": 5000,
+        "tickMs": 1000,
+        "damagePerTick": 4,
+        "maxStacks": 3,
+        "tint": 8050282
+      }
+    }
+  ]
+}
