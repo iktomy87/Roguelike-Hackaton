@@ -1,8 +1,29 @@
 import Phaser from 'phaser';
 import {
   createPlayerStats,
+  BOSS_CHARGE,
+  DODGE,
+  ENEMY_COMBAT,
+  PLAYER_KNOCKBACK,
+  createCombatRng,
+  createRunState,
+  directionBetween,
+  findPath,
+  isBossEnraged,
   damagePlayer,
+  defeatBoss,
+  defeatEnemy,
   generateFloor,
+  getBossStats,
+  getLivingEnemies,
+  isChestOpened,
+  isExitUnlocked,
+  isRoomCleared,
+  markRoomVisited,
+  openChest,
+  useExit,
+  type RunState,
+  type SeededRandom,
   getFloorDoorAt,
   getFloorRoom,
   getFloorTransition,
@@ -38,6 +59,10 @@ const DOOR_COOLDOWN_MS = 450;
 const CAMERA_VIEW_WIDTH_TILES = 16;
 const CAMERA_VIEW_HEIGHT_TILES = 9;
 const CAMERA_FOLLOW_LERP = 0.12;
+const CHEST_OPEN_FRAME = 721;
+const CHEST_INTERACT_RANGE = TILE_SIZE * 1.6;
+const EXIT_INTERACT_RANGE = TILE_SIZE * 0.9;
+const TOAST_MS = 2600;
 
 type EnemyKind = FloorEnemyKind;
 type IdlePattern = 'horizontal' | 'vertical' | 'circle';
@@ -62,20 +87,8 @@ const ENEMY_ORIGIN_Y: Record<EnemyKind, number> = {
 };
 
 const ENEMY_MAX_HP: Record<EnemyKind, number> = {
-  slime: 60,
-  skeleton: 100,
-};
-const ENEMY_DAMAGE: Record<EnemyKind, number> = {
-  slime: 10,
-  skeleton: 20,
-};
-const ENEMY_ATTACK_RANGE: Record<EnemyKind, number> = {
-  slime: 20,
-  skeleton: 34,
-};
-const ENEMY_ATTACK_COOLDOWN_MS: Record<EnemyKind, number> = {
-  slime: 900,
-  skeleton: 1400,
+  slime: ENEMY_COMBAT.slime.hp,
+  skeleton: ENEMY_COMBAT.skeleton.hp,
 };
 const ENEMY_ATTACK_ANIM_MS = 600;
 const PLAYER_HIT_INVULNERABILITY_MS = 700;
@@ -85,14 +98,9 @@ const FOOD_DROP_CHANCE_WOUNDED = 0.3;
 const FOOD_DROP_CHANCE_LOW = 0.6;
 const FOOD_DROP_SCALE = 0.75;
 const HEART_COUNT = 3;
-const ENEMY_SPEED: Record<EnemyKind, number> = {
-  slime: 36,
-  skeleton: 12,
-};
-const ENEMY_IDLE_SPEED: Record<EnemyKind, number> = {
-  slime: 20,
-  skeleton: 10,
-};
+const PATH_REFRESH_MS = 280;
+const PATH_REACHED_PX = 4;
+const DAMAGE_TEXT_MS = 650;
 const ENEMY_DETECTION_RANGE = TILE_SIZE * 4;
 const ENEMY_IDLE_RADIUS = TILE_SIZE * 1.5;
 const ENEMY_IDLE_STUCK_MS = 350;
@@ -120,6 +128,20 @@ export class DungeonScene extends Phaser.Scene {
   private restartKey!: Phaser.Input.Keyboard.Key;
   private facing: Facing = 'down';
   private floor!: Floor;
+  private run!: RunState;
+  private interactKey!: Phaser.Input.Keyboard.Key;
+  private nextFloorKey!: Phaser.Input.Keyboard.Key;
+  private chestSprites = new Map<string, Phaser.GameObjects.Image>();
+  private exitPortal?: Phaser.GameObjects.Image;
+  private bossTile?: TileCoord;
+  private combatRng!: SeededRandom;
+  private dodgeKeyShift!: Phaser.Input.Keyboard.Key;
+  private dodgeKeyK!: Phaser.Input.Keyboard.Key;
+  private dodgeUntil = 0;
+  private dodgeCooldownUntil = 0;
+  private dodgeDirection = new Phaser.Math.Vector2(0, 0);
+  private playerKnockUntil = 0;
+  private playerKnock = new Phaser.Math.Vector2(0, 0);
   private currentRoom!: FloorRoom;
   private roomObjects: Phaser.GameObjects.GameObject[] = [];
   private roomTweens: Phaser.Tweens.Tween[] = [];
@@ -137,16 +159,32 @@ export class DungeonScene extends Phaser.Scene {
   create(): void {
     const params = new URLSearchParams(window.location.search);
     const seed = params.get('seed')?.trim() || DEFAULT_SEED;
-    const floorNumber = Math.max(1, Math.floor(Number(params.get('floor'))) || 1);
+    const carriedFloor = this.registry.get('floorNumber') as number | undefined;
+    const floorNumber =
+      carriedFloor ??
+      Math.max(1, Math.floor(Number(params.get('floor'))) || 1);
     this.playerDead = false;
     this.playerHitUntil = 0;
     this.doorCooldownUntil = 0;
     this.facing = 'down';
     this.floor = generateFloor(seed, { floor: floorNumber });
+    this.run = createRunState(this.floor);
+    this.combatRng = createCombatRng(seed, floorNumber);
+    this.dodgeUntil = 0;
+    this.dodgeCooldownUntil = 0;
+    this.playerKnockUntil = 0;
+    this.registry.set('runStatus', 'playing');
+    this.registry.set('hint', '');
+    this.registry.set('toast', null);
+    this.chestSprites = new Map();
+    this.exitPortal = undefined;
     this.cameras.main.setBackgroundColor(VOID_COLOR);
-    this.playerStats = createPlayerStats();
+    const carry = this.registry.get('carry') as
+      | { stats: PlayerStats; coins: number }
+      | undefined;
+    this.playerStats = carry ? { ...carry.stats } : createPlayerStats();
     this.registry.set('playerStats', this.playerStats);
-    this.registry.set('coins', 0);
+    this.registry.set('coins', carry?.coins ?? 0);
     this.scene.launch('Hud');
 
     this.walls = this.physics.add.staticGroup();
@@ -185,6 +223,18 @@ export class DungeonScene extends Phaser.Scene {
     this.restartKey = this.input.keyboard!.addKey(
       Phaser.Input.Keyboard.KeyCodes.R,
     );
+    this.dodgeKeyShift = this.input.keyboard!.addKey(
+      Phaser.Input.Keyboard.KeyCodes.SHIFT,
+    );
+    this.dodgeKeyK = this.input.keyboard!.addKey(
+      Phaser.Input.Keyboard.KeyCodes.K,
+    );
+    this.interactKey = this.input.keyboard!.addKey(
+      Phaser.Input.Keyboard.KeyCodes.E,
+    );
+    this.nextFloorKey = this.input.keyboard!.addKey(
+      Phaser.Input.Keyboard.KeyCodes.N,
+    );
     this.input.keyboard!.addCapture([
       Phaser.Input.Keyboard.KeyCodes.SPACE,
       Phaser.Input.Keyboard.KeyCodes.J,
@@ -211,6 +261,28 @@ export class DungeonScene extends Phaser.Scene {
     if (!isPlayerAlive(this.playerStats)) {
       this.handlePlayerDeath();
       if (Phaser.Input.Keyboard.JustDown(this.restartKey)) {
+        this.registry.set('carry', undefined);
+        this.registry.set('floorNumber', undefined);
+        this.scene.stop('Hud');
+        this.scene.restart();
+      }
+      return;
+    }
+
+    if (this.run.status === 'won') {
+      this.player.setVelocity(0, 0);
+      this.player.anims.play(`player-idle-${this.facing}`, true);
+      if (Phaser.Input.Keyboard.JustDown(this.nextFloorKey)) {
+        this.registry.set('carry', {
+          stats: { ...this.playerStats },
+          coins: (this.registry.get('coins') as number | undefined) ?? 0,
+        });
+        this.registry.set('floorNumber', this.floor.floor + 1);
+        this.scene.stop('Hud');
+        this.scene.restart();
+      } else if (Phaser.Input.Keyboard.JustDown(this.restartKey)) {
+        this.registry.set('carry', undefined);
+        this.registry.set('floorNumber', undefined);
         this.scene.stop('Hud');
         this.scene.restart();
       }
@@ -222,6 +294,7 @@ export class DungeonScene extends Phaser.Scene {
     const up = this.cursors.up.isDown || this.wasd.up.isDown;
     const down = this.cursors.down.isDown || this.wasd.down.isDown;
     const wasAttacking = this.time.now < this.attackUntil;
+    const now = this.time.now;
 
     const direction = new Phaser.Math.Vector2(
       Number(right) - Number(left),
@@ -242,23 +315,45 @@ export class DungeonScene extends Phaser.Scene {
       direction.set(0, 0);
     }
 
+    const dodgePressed =
+      Phaser.Input.Keyboard.JustDown(this.dodgeKeyShift) ||
+      Phaser.Input.Keyboard.JustDown(this.dodgeKeyK);
+    if (dodgePressed && now >= this.dodgeCooldownUntil && now >= this.dodgeUntil) {
+      this.startDodge(moving ? direction.clone().normalize() : undefined);
+    }
+
     const attackPressedSpace = Phaser.Input.Keyboard.JustDown(
       this.attackKeySpace,
     );
     const attackPressedJ = Phaser.Input.Keyboard.JustDown(this.attackKeyJ);
-    if (attackPressedSpace || attackPressedJ) {
+    if ((attackPressedSpace || attackPressedJ) && now >= this.dodgeUntil) {
       this.tryAttack();
     }
 
-    if (this.time.now < this.attackUntil) {
+    if (now < this.dodgeUntil) {
+      this.player.setVelocity(
+        this.dodgeDirection.x * DODGE.speed,
+        this.dodgeDirection.y * DODGE.speed,
+      );
+      this.player.setAlpha(0.45);
+    } else if (now < this.playerKnockUntil) {
+      this.player.setVelocity(this.playerKnock.x, this.playerKnock.y);
+      this.player.setAlpha(1);
+    } else if (this.time.now < this.attackUntil) {
+      this.player.setAlpha(1);
       this.player.setVelocity(0, 0);
     } else {
+      this.player.setAlpha(1);
       this.player.anims.play(
         `player-${moving ? 'walk' : 'idle'}-${this.facing}`,
         true,
       );
       this.player.setVelocity(direction.x, direction.y);
     }
+    this.registry.set(
+      'dodgeReady',
+      now >= this.dodgeCooldownUntil ? 1 : 0,
+    );
 
     this.updateEnemies(delta);
 
@@ -268,6 +363,48 @@ export class DungeonScene extends Phaser.Scene {
     }
 
     this.checkDoorTransition();
+    this.updateInteractions();
+  }
+
+  private startDodge(input?: Phaser.Math.Vector2): void {
+    const now = this.time.now;
+    const dir = input ?? this.getFacingVector().clone();
+    if (dir.lengthSq() === 0) {
+      dir.set(0, 1);
+    }
+    this.dodgeDirection.copy(dir.normalize());
+    this.dodgeUntil = now + DODGE.durationMs;
+    this.dodgeCooldownUntil = now + DODGE.cooldownMs;
+    this.playerHitUntil = Math.max(this.playerHitUntil, now + DODGE.invulnerableMs);
+    this.attackUntil = 0;
+    this.attackCooldownUntil = 0;
+  }
+
+  private spawnDamageText(
+    x: number,
+    y: number,
+    text: string,
+    color: string,
+    big = false,
+  ): void {
+    const label = this.add
+      .text(x, y - 10, text, {
+        fontFamily: 'monospace',
+        fontSize: big ? '10px' : '8px',
+        color,
+        stroke: '#000000',
+        strokeThickness: 2,
+      })
+      .setOrigin(0.5)
+      .setDepth(20);
+    this.tweens.add({
+      targets: label,
+      y: label.y - 14,
+      alpha: 0,
+      duration: DAMAGE_TEXT_MS,
+      ease: 'Cubic.easeOut',
+      onComplete: () => label.destroy(),
+    });
   }
 
   private handlePointerDown(pointer: Phaser.Input.Pointer): void {
@@ -346,7 +483,7 @@ export class DungeonScene extends Phaser.Scene {
       }
 
       const kind = enemy.getData('enemyKind') as EnemyKind;
-      const roll = rollAttackDamage(this.playerStats);
+      const roll = rollAttackDamage(this.playerStats, () => this.combatRng.next());
       this.damageEnemy(enemy, kind, roll.damage, roll.critical);
     }
   }
@@ -419,10 +556,34 @@ export class DungeonScene extends Phaser.Scene {
     const hp = (enemy.getData('hp') as number) - damage;
     enemy.setData('hp', hp);
     enemy.setTint(critical ? 0xffdf6e : 0xff7676);
+    this.spawnDamageText(
+      enemy.x,
+      enemy.y - enemy.displayHeight * 0.5,
+      String(damage),
+      critical ? '#ffd84a' : '#ffffff',
+      critical,
+    );
+    if (critical) {
+      this.cameras.main.shake(70, 0.002);
+    }
+
+    if (hp > 0 && !enemy.getData('boss')) {
+      const stats = ENEMY_COMBAT[kind];
+      const push = directionBetween(this.player, enemy);
+      enemy.setVelocity(push.x * stats.knockback, push.y * stats.knockback);
+      enemy.setData('stunUntil', this.time.now + stats.stunMs);
+      enemy.setData('windupUntil', 0);
+      enemy.setData('idleState', null);
+    }
 
     this.time.delayedCall(90, () => {
-      if (enemy.active) {
+      if (enemy.active && !enemy.getData('dead')) {
         enemy.clearTint();
+        if (enemy.getData('bossState') === 'windup') {
+          enemy.setTint(0xff4040);
+        } else if (((enemy.getData('windupUntil') as number | undefined) ?? 0) > 0) {
+          enemy.setTint(0xffe066);
+        }
       }
     });
 
@@ -441,16 +602,17 @@ export class DungeonScene extends Phaser.Scene {
 
     enemy.setData('dead', true);
     enemy.setData('idleState', null);
+    this.onEnemyDefeated(enemy);
     enemy.setVelocity(0, 0);
 
     const body = enemy.body as Phaser.Physics.Arcade.Body;
     body.enable = false;
 
-    if (Math.random() < COIN_DROP_CHANCE) {
+    if (this.combatRng.next() < COIN_DROP_CHANCE) {
       this.spawnCoin(enemy.x, enemy.y);
     }
 
-    if (Math.random() < this.getFoodDropChance()) {
+    if (this.combatRng.next() < this.getFoodDropChance()) {
       this.spawnFood(enemy.x + 6, enemy.y);
     }
 
@@ -462,6 +624,108 @@ export class DungeonScene extends Phaser.Scene {
     enemy.once(Phaser.Animations.Events.ANIMATION_COMPLETE, () => {
       enemy.destroy();
     });
+  }
+
+  private onEnemyDefeated(enemy: Phaser.Physics.Arcade.Sprite): void {
+    const roomId = enemy.getData('roomId') as string;
+    const wasCleared = isRoomCleared(this.run, this.currentRoom);
+    if (enemy.getData('boss')) {
+      defeatBoss(this.run, roomId);
+      const reward = getBossStats(this.floor.floor).coinReward;
+      const coins = (this.registry.get('coins') as number | undefined) ?? 0;
+      this.registry.set('coins', coins + reward);
+      this.exitPortal?.clearTint().setAlpha(1);
+      this.showToast(`¡Jefe derrotado! +${reward} monedas · el portal se abrió`);
+    } else {
+      defeatEnemy(
+        this.run,
+        roomId,
+        enemy.getData('roomEnemyIndex') as number,
+      );
+    }
+    if (!wasCleared && isRoomCleared(this.run, this.currentRoom)) {
+      if (!enemy.getData('boss')) {
+        this.showToast('Sala despejada');
+      }
+      this.updateRoomInfo();
+    }
+  }
+
+  private updateInteractions(): void {
+    let hint = '';
+    const px = this.player.x;
+    const py = this.player.y - 4;
+
+    let nearestChest: { key: string; tile: TileCoord } | undefined;
+    let nearestDistance = CHEST_INTERACT_RANGE;
+    for (const spawn of this.currentRoom.decorated.spawns) {
+      if (spawn.kind !== 'chest') {
+        continue;
+      }
+      if (isChestOpened(this.run, this.currentRoom.id, spawn)) {
+        continue;
+      }
+      const distance = Math.hypot(
+        spawn.x * TILE_SIZE + TILE_SIZE / 2 - px,
+        spawn.y * TILE_SIZE + TILE_SIZE / 2 - py,
+      );
+      if (distance <= nearestDistance) {
+        nearestDistance = distance;
+        nearestChest = { key: `${spawn.x},${spawn.y}`, tile: { x: spawn.x, y: spawn.y } };
+      }
+    }
+
+    if (nearestChest) {
+      hint = 'E · Abrir cofre';
+      if (Phaser.Input.Keyboard.JustDown(this.interactKey)) {
+        this.openChestAt(nearestChest.tile);
+        hint = '';
+      }
+    }
+
+    const exit = this.currentRoom.decorated.spawns.find((s) => s.kind === 'exit');
+    if (exit) {
+      const distance = Math.hypot(
+        exit.x * TILE_SIZE + TILE_SIZE / 2 - px,
+        exit.y * TILE_SIZE + TILE_SIZE / 2 - py,
+      );
+      if (distance <= EXIT_INTERACT_RANGE) {
+        if (useExit(this.run)) {
+          this.registry.set('runStatus', 'won');
+          this.registry.set('hint', '');
+          return;
+        }
+        hint = 'Portal sellado: derrota al jefe';
+      }
+    }
+
+    if (this.registry.get('hint') !== hint) {
+      this.registry.set('hint', hint);
+    }
+  }
+
+  private openChestAt(tile: TileCoord): void {
+    const loot = openChest(this.run, this.currentRoom.id, tile);
+    if (!loot) {
+      return;
+    }
+    this.chestSprites.get(`${tile.x},${tile.y}`)?.setVisible(true);
+
+    const coins = (this.registry.get('coins') as number | undefined) ?? 0;
+    this.registry.set('coins', coins + loot.coins);
+    const parts = [`+${loot.coins} monedas`];
+    if (loot.heal > 0) {
+      const healed = healPlayer(this.playerStats, loot.heal);
+      if (healed > 0) {
+        parts.push(`+${healed} vida`);
+      }
+    }
+    if (loot.attackBonus > 0) {
+      this.playerStats.attackDamage += loot.attackBonus;
+      parts.push(`+${loot.attackBonus} ataque`);
+    }
+    this.registry.set('playerStats', this.playerStats);
+    this.showToast(`Cofre: ${parts.join(' · ')}`);
   }
 
   private spawnCoin(x: number, y: number): void {
@@ -582,16 +846,30 @@ export class DungeonScene extends Phaser.Scene {
     this.attackUntil = 0;
     this.attackCooldownUntil = 0;
     this.clearRoom();
+    markRoomVisited(this.run, roomId);
     this.buildRoom(this.currentRoom);
-    this.registry.set(
-      'roomInfo',
-      `Piso ${this.floor.floor} · ${this.currentRoom.id} · ${this.currentRoom.decorated.archetype.name}`,
-    );
+    this.updateRoomInfo();
     this.placePlayer(spawn);
     this.configureCamera(this.currentRoom);
   }
 
+  private updateRoomInfo(): void {
+    const room = this.currentRoom;
+    const cleared = isRoomCleared(this.run, room) ? ' · despejada' : '';
+    this.registry.set(
+      'roomInfo',
+      `Piso ${this.floor.floor} · ${room.id} · ${room.decorated.archetype.name}${cleared}`,
+    );
+  }
+
+  private showToast(text: string): void {
+    this.registry.set('toast', { text, until: Date.now() + TOAST_MS });
+  }
+
   private clearRoom(): void {
+    this.chestSprites.clear();
+    this.exitPortal = undefined;
+    this.bossTile = undefined;
     for (const tween of this.roomTweens) {
       tween.remove();
     }
@@ -668,9 +946,15 @@ export class DungeonScene extends Phaser.Scene {
       const centerX = spawn.x * TILE_SIZE + TILE_SIZE / 2;
       const centerY = spawn.y * TILE_SIZE + TILE_SIZE / 2;
       if (spawn.kind === 'boss') {
-        this.addRoomImage(centerX, centerY, 'boss', 5);
+        this.bossTile = { x: spawn.x, y: spawn.y };
+      } else if (spawn.kind === 'chest') {
+        this.registerChest({ x: spawn.x, y: spawn.y });
       } else if (spawn.kind === 'exit') {
-        this.addRoomImage(centerX, centerY, 'exit', 1.5);
+        const portal = this.addRoomImage(centerX, centerY, 'exit', 1.5);
+        if (!isExitUnlocked(this.run)) {
+          portal.setAlpha(0.35).setTint(0x888888);
+        }
+        this.exitPortal = portal;
       } else if (spawn.kind === 'npc') {
         this.addRoomImage(centerX, centerY, 'npc', 5);
       } else if (spawn.kind === 'shop') {
@@ -765,12 +1049,52 @@ export class DungeonScene extends Phaser.Scene {
   }
 
   private spawnEnemies(room: FloorRoom): void {
-    for (const enemy of room.enemies) {
-      this.spawnEnemy(enemy.kind, { x: enemy.x, y: enemy.y });
+    for (const enemy of getLivingEnemies(this.run, room)) {
+      this.spawnEnemy(enemy.kind, { x: enemy.x, y: enemy.y }, enemy.index);
+    }
+    const progress = this.run.rooms.get(room.id)!;
+    if (room.role === 'boss' && this.bossTile && !progress.bossDefeated) {
+      this.spawnBoss(this.bossTile);
     }
   }
 
-  private spawnEnemy(kind: EnemyKind, tile: TileCoord): void {
+  private spawnBoss(tile: TileCoord): void {
+    const stats = getBossStats(this.floor.floor);
+    this.spawnEnemy('skeleton', tile, -1);
+    const boss = this.enemies.getChildren().at(-1) as Phaser.Physics.Arcade.Sprite;
+    boss.setScale(stats.scale);
+    // Con el sprite escalado el hitbox se desplaza: se recentra en los pies.
+    const body = boss.body as Phaser.Physics.Arcade.Body;
+    body.setSize(10 / stats.scale, 8 / stats.scale);
+    body.updateFromGameObject();
+    const dx = boss.x - body.center.x;
+    const dy = boss.y - 2 - body.center.y;
+    body.setOffset(
+      body.offset.x + dx / stats.scale,
+      body.offset.y + dy / stats.scale,
+    );
+    body.updateFromGameObject();
+    boss.setData('boss', true);
+    boss.setData('hp', stats.hp);
+    boss.setData('maxHp', stats.hp);
+    boss.setData('damage', stats.damage);
+    boss.setData('attackCooldownMs', stats.attackCooldownMs);
+    boss.setData('idleState', null);
+  }
+
+  private registerChest(tile: TileCoord): void {
+    const opened = isChestOpened(this.run, this.currentRoom.id, tile);
+    const image = this.addTileImage(
+      tile.x * TILE_SIZE + TILE_SIZE / 2,
+      tile.y * TILE_SIZE + TILE_SIZE / 2,
+      CHEST_OPEN_FRAME,
+      3.5,
+    );
+    image.setVisible(opened);
+    this.chestSprites.set(`${tile.x},${tile.y}`, image);
+  }
+
+  private spawnEnemy(kind: EnemyKind, tile: TileCoord, index: number): void {
     const x = tile.x * TILE_SIZE + TILE_SIZE / 2;
     const y = tile.y * TILE_SIZE + TILE_SIZE / 2 + 2;
     const enemy = this.enemies.create(
@@ -783,6 +1107,8 @@ export class DungeonScene extends Phaser.Scene {
     enemy.setDepth(5);
     enemy.setCollideWorldBounds(true);
     enemy.setData('enemyKind', kind);
+    enemy.setData('roomEnemyIndex', index);
+    enemy.setData('roomId', this.currentRoom.id);
     enemy.setData('facing', 'down');
     enemy.setData('flipX', false);
     enemy.setData('hp', ENEMY_MAX_HP[kind]);
@@ -807,9 +1133,19 @@ export class DungeonScene extends Phaser.Scene {
   }
 
   private updateEnemies(delta: number): void {
+    const now = this.time.now;
     for (const child of this.enemies.getChildren()) {
       const enemy = child as Phaser.Physics.Arcade.Sprite;
       if (!enemy.active || enemy.getData('dead')) {
+        continue;
+      }
+
+      if (enemy.getData('boss')) {
+        this.updateBoss(enemy, delta);
+        continue;
+      }
+
+      if (now < ((enemy.getData('stunUntil') as number | undefined) ?? 0)) {
         continue;
       }
 
@@ -818,30 +1154,105 @@ export class DungeonScene extends Phaser.Scene {
     }
   }
 
+  private getDetectionRange(enemy: Phaser.Physics.Arcade.Sprite): number {
+    return enemy.getData('boss')
+      ? BOSS_CHARGE.detectionRange
+      : ENEMY_DETECTION_RANGE;
+  }
+
+  private getEnemySpeed(
+    enemy: Phaser.Physics.Arcade.Sprite,
+    kind: EnemyKind,
+  ): number {
+    const multiplier =
+      (enemy.getData('speedMultiplier') as number | undefined) ?? 1;
+    return ENEMY_COMBAT[kind].speed * multiplier;
+  }
+
+  /** Dirección de persecución: línea recta si hay visión, si no A* por los tiles. */
+  private getChaseDirection(
+    enemy: Phaser.Physics.Arcade.Sprite,
+  ): { x: number; y: number } | null {
+    if (this.hasClearPathToPlayer(enemy)) {
+      enemy.setData('path', null);
+      return directionBetween(enemy, this.player);
+    }
+
+    const now = this.time.now;
+    let path = enemy.getData('path') as TileCoord[] | null | undefined;
+    if (!path || now >= ((enemy.getData('pathRefreshAt') as number | undefined) ?? 0)) {
+      const { grid } = this.currentRoom.decorated;
+      path = findPath(
+        grid.width,
+        grid.height,
+        (x, y) => this.isBlockedTile(x, y),
+        {
+          x: Math.floor(enemy.x / TILE_SIZE),
+          y: Math.floor(enemy.y / TILE_SIZE),
+        },
+        {
+          x: Math.floor(this.player.x / TILE_SIZE),
+          y: Math.floor(this.player.y / TILE_SIZE),
+        },
+        { maxNodes: 600 },
+      );
+      if (path && path.length > 14) {
+        path = null;
+      }
+      enemy.setData('path', path);
+      enemy.setData('pathRefreshAt', now + PATH_REFRESH_MS);
+    }
+
+    while (path && path.length > 0) {
+      const next = path[0]!;
+      const targetX = next.x * TILE_SIZE + TILE_SIZE / 2;
+      const targetY = next.y * TILE_SIZE + TILE_SIZE / 2;
+      if (Math.hypot(targetX - enemy.x, targetY - enemy.y) <= PATH_REACHED_PX) {
+        path.shift();
+        continue;
+      }
+      return directionBetween(enemy, { x: targetX, y: targetY });
+    }
+
+    return null;
+  }
+
   private updateChaser(
     enemy: Phaser.Physics.Arcade.Sprite,
     kind: EnemyKind,
     delta: number,
   ): void {
+    const now = this.time.now;
     const offsetX = this.player.x - enemy.x;
     const offsetY = this.player.y - enemy.y;
     const distance = Math.hypot(offsetX, offsetY);
 
-    if (distance > 0 && distance <= ENEMY_ATTACK_RANGE[kind]) {
+    const windupUntil = (enemy.getData('windupUntil') as number | undefined) ?? 0;
+    if (windupUntil > 0) {
+      enemy.setVelocity(0, 0);
+      this.playEnemyAnimation(enemy, kind, offsetX, offsetY, false);
+      if (now >= windupUntil) {
+        this.resolveEnemyStrike(enemy, kind);
+      }
+      return;
+    }
+
+    if (distance > 0 && distance <= ENEMY_COMBAT[kind].attackRange) {
       enemy.setData('idleState', null);
       enemy.setVelocity(0, 0);
       this.updateEnemyAttack(enemy, kind, offsetX, offsetY);
       return;
     }
 
-    if (distance > 0 && distance <= ENEMY_DETECTION_RANGE) {
-      enemy.setData('idleState', null);
-      const speed = ENEMY_SPEED[kind];
-      const velocityX = (offsetX / distance) * speed;
-      const velocityY = (offsetY / distance) * speed;
-      enemy.setVelocity(velocityX, velocityY);
-      this.playEnemyAnimation(enemy, kind, velocityX, velocityY, true);
-      return;
+    if (distance > 0 && distance <= this.getDetectionRange(enemy)) {
+      const direction = this.getChaseDirection(enemy);
+      if (direction) {
+        enemy.setData('idleState', null);
+        const speed = this.getEnemySpeed(enemy, kind);
+        enemy.setVelocity(direction.x * speed, direction.y * speed);
+        this.playEnemyAnimation(enemy, kind, direction.x, direction.y, true);
+        return;
+      }
     }
 
     this.updateIdleMovement(enemy, kind, delta);
@@ -865,18 +1276,149 @@ export class DungeonScene extends Phaser.Scene {
 
     const nextAttackAt =
       (enemy.getData('nextAttackAt') as number | undefined) ?? 0;
-    if (now < nextAttackAt) {
+    if (now < nextAttackAt || !this.hasClearPathToPlayer(enemy)) {
       return;
     }
 
-    if (!this.hasClearPathToPlayer(enemy)) {
-      return;
-    }
+    // Aviso: el enemigo se tiñe y se frena antes de golpear. Se puede esquivar
+    // o cancelar pegándole.
+    enemy.setData('windupUntil', now + ENEMY_COMBAT[kind].windupMs);
+    enemy.setTint(0xffe066);
+  }
 
-    enemy.setData('nextAttackAt', now + ENEMY_ATTACK_COOLDOWN_MS[kind]);
+  private resolveEnemyStrike(
+    enemy: Phaser.Physics.Arcade.Sprite,
+    kind: EnemyKind,
+  ): void {
+    const now = this.time.now;
+    enemy.setData('windupUntil', 0);
+    enemy.clearTint();
+    enemy.setData(
+      'nextAttackAt',
+      now +
+        ((enemy.getData('attackCooldownMs') as number | undefined) ??
+          ENEMY_COMBAT[kind].cooldownMs),
+    );
     enemy.setData('attackAnimUntil', now + ENEMY_ATTACK_ANIM_MS);
-    this.playEnemyAttackAnimation(enemy, kind, offsetX, offsetY);
-    this.damagePlayerFromEnemy(kind);
+    this.playEnemyAttackAnimation(
+      enemy,
+      kind,
+      this.player.x - enemy.x,
+      this.player.y - enemy.y,
+    );
+
+    const reach = ENEMY_COMBAT[kind].attackRange * 1.3;
+    const distance = Math.hypot(this.player.x - enemy.x, this.player.y - enemy.y);
+    if (distance <= reach && this.hasClearPathToPlayer(enemy)) {
+      this.damagePlayerFromEnemy(
+        (enemy.getData('damage') as number | undefined) ??
+          ENEMY_COMBAT[kind].damage,
+        enemy,
+      );
+    }
+  }
+
+  private updateBoss(enemy: Phaser.Physics.Arcade.Sprite, delta: number): void {
+    const now = this.time.now;
+    const hp = enemy.getData('hp') as number;
+    const maxHp = enemy.getData('maxHp') as number;
+    const state = (enemy.getData('bossState') as string | undefined) ?? 'chase';
+    const body = enemy.body as Phaser.Physics.Arcade.Body;
+
+    if (!enemy.getData('enraged') && isBossEnraged(hp, maxHp)) {
+      enemy.setData('enraged', true);
+      enemy.setData('speedMultiplier', BOSS_CHARGE.enragedSpeedMultiplier);
+      this.showToast('¡El jefe se enfurece!');
+      this.cameras.main.shake(220, 0.004);
+    }
+    const enraged = !!enemy.getData('enraged');
+
+    if (state === 'windup') {
+      enemy.setVelocity(0, 0);
+      this.playEnemyAnimation(enemy, 'skeleton', 0, 0, false);
+      if (now >= (enemy.getData('bossUntil') as number)) {
+        enemy.setData('bossState', 'charge');
+        enemy.setData('bossUntil', now + BOSS_CHARGE.durationMs);
+        enemy.setData('chargeHit', false);
+        enemy.clearTint();
+      }
+      return;
+    }
+
+    if (state === 'charge') {
+      const dir = enemy.getData('chargeDir') as { x: number; y: number };
+      enemy.setVelocity(dir.x * BOSS_CHARGE.speed, dir.y * BOSS_CHARGE.speed);
+      this.playEnemyAnimation(enemy, 'skeleton', dir.x, dir.y, true);
+
+      const distance = Math.hypot(this.player.x - enemy.x, this.player.y - enemy.y);
+      if (!enemy.getData('chargeHit') && distance <= 20) {
+        enemy.setData('chargeHit', true);
+        this.damagePlayerFromEnemy(
+          ((enemy.getData('damage') as number) ?? 20) * BOSS_CHARGE.damageMultiplier,
+          enemy,
+        );
+      }
+
+      // Solo cuenta como choque si ya arrancó y el bloqueo es en la dirección de la embestida.
+      const started =
+        now >=
+        (enemy.getData('bossUntil') as number) - BOSS_CHARGE.durationMs + 120;
+      const blocked =
+        started &&
+        ((dir.x > 0.3 && body.blocked.right) ||
+          (dir.x < -0.3 && body.blocked.left) ||
+          (dir.y > 0.3 && body.blocked.down) ||
+          (dir.y < -0.3 && body.blocked.up));
+      if (now >= (enemy.getData('bossUntil') as number) || blocked) {
+        enemy.setVelocity(0, 0);
+        enemy.setData('bossState', 'recover');
+        enemy.setData('bossUntil', now + (blocked ? 900 : 550));
+        enemy.setData(
+          'nextChargeAt',
+          now +
+            (enraged ? BOSS_CHARGE.enragedCooldownMs : BOSS_CHARGE.cooldownMs),
+        );
+        if (blocked) {
+          this.cameras.main.shake(120, 0.003);
+        }
+      }
+      return;
+    }
+
+    if (state === 'recover') {
+      enemy.setVelocity(0, 0);
+      this.playEnemyAnimation(enemy, 'skeleton', 0, 0, false);
+      if (now >= (enemy.getData('bossUntil') as number)) {
+        enemy.setData('bossState', 'chase');
+      }
+      return;
+    }
+
+    const distance = Math.hypot(this.player.x - enemy.x, this.player.y - enemy.y);
+    const nextChargeAt = (enemy.getData('nextChargeAt') as number | undefined) ?? now + 1500;
+    if (
+      enemy.getData('nextChargeAt') === undefined
+    ) {
+      enemy.setData('nextChargeAt', nextChargeAt);
+    }
+    const windupUntil = (enemy.getData('windupUntil') as number | undefined) ?? 0;
+    if (
+      windupUntil === 0 &&
+      now >= nextChargeAt &&
+      distance >= BOSS_CHARGE.minDistance &&
+      distance <= BOSS_CHARGE.detectionRange &&
+      this.hasClearPathToPlayer(enemy)
+    ) {
+      enemy.setData('bossState', 'windup');
+      enemy.setData('bossUntil', now + BOSS_CHARGE.windupMs);
+      enemy.setData('chargeDir', directionBetween(enemy, this.player));
+      enemy.setData('idleState', null);
+      enemy.setTint(0xff4040);
+      this.showToast('¡El jefe se prepara para embestir!');
+      return;
+    }
+
+    this.updateChaser(enemy, 'skeleton', delta);
   }
 
   private playEnemyAttackAnimation(
@@ -898,7 +1440,10 @@ export class DungeonScene extends Phaser.Scene {
     this.playEnemyAnimation(enemy, kind, offsetX, offsetY, false);
   }
 
-  private damagePlayerFromEnemy(kind: EnemyKind): void {
+  private damagePlayerFromEnemy(
+    rawDamage: number,
+    source?: Phaser.Physics.Arcade.Sprite,
+  ): void {
     if (!isPlayerAlive(this.playerStats)) {
       return;
     }
@@ -908,7 +1453,7 @@ export class DungeonScene extends Phaser.Scene {
       return;
     }
 
-    const damage = damagePlayer(this.playerStats, ENEMY_DAMAGE[kind]);
+    const damage = damagePlayer(this.playerStats, rawDamage);
     if (damage <= 0) {
       return;
     }
@@ -916,6 +1461,16 @@ export class DungeonScene extends Phaser.Scene {
     this.playerHitUntil = now + PLAYER_HIT_INVULNERABILITY_MS;
     this.registry.set('playerStats', this.playerStats);
     this.player.setTint(0xff6666);
+    this.spawnDamageText(this.player.x, this.player.y - 14, `-${damage}`, '#ff6b6b', true);
+    this.cameras.main.shake(90, 0.0025);
+    if (source) {
+      const away = directionBetween(source, this.player);
+      this.playerKnock.set(
+        away.x * PLAYER_KNOCKBACK.speed,
+        away.y * PLAYER_KNOCKBACK.speed,
+      );
+      this.playerKnockUntil = now + PLAYER_KNOCKBACK.durationMs;
+    }
     this.time.delayedCall(120, () => {
       if (this.player.active && !this.playerDead) {
         this.player.clearTint();
@@ -947,7 +1502,7 @@ export class DungeonScene extends Phaser.Scene {
     }
 
     const frameDelta = Math.min(delta, 50);
-    const speed = ENEMY_IDLE_SPEED[kind];
+    const speed = ENEMY_COMBAT[kind].idleSpeed;
     const body = enemy.body as Phaser.Physics.Arcade.Body;
     const blocked =
       body.blocked.left ||

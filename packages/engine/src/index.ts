@@ -13,3 +13,6 @@ export * from './decor/decorate';
 export * from './decor/ascii';
 export * from './decor/walls';
 export * from './floor';
+export * from './run';
+export * from './pathfinding';
+export * from './combat';
