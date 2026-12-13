@@ -1,124 +1,34 @@
 import Phaser from 'phaser';
-import { createRng } from '@roguelike/engine';
 
 export const TILE_SIZE = 16;
 
+/** Clave del spritesheet de 16x16 con todo el tileset del dungeon. */
+export const DUNGEON_TEXTURE = 'dungeon';
+
+/** Color del vacío del tileset (frame 196), para el fondo fuera de la sala. */
+export const VOID_COLOR = '#0f0f26';
+
+/**
+ * Texturas auxiliares generadas por código: colisionadores invisibles, brillo
+ * de las luces y marcadores provisorios para jefe, salida, NPC y tienda.
+ * Todo lo que es tile sale del atlas.
+ */
 export function createTileTextures(scene: Phaser.Scene): void {
-  const rng = createRng('textures');
+  scene.textures.createCanvas('blocker', TILE_SIZE, TILE_SIZE);
+
+  const glow = scene.textures.createCanvas('glow', 64, 64);
+  if (glow) {
+    const context = glow.getContext();
+    const gradient = context.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gradient.addColorStop(0, 'rgba(255,255,255,0.9)');
+    gradient.addColorStop(0.4, 'rgba(255,255,255,0.35)');
+    gradient.addColorStop(1, 'rgba(255,255,255,0)');
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, 64, 64);
+    glow.refresh();
+  }
+
   const graphics = scene.add.graphics();
-
-  graphics.fillStyle(0x2a2738, 1);
-  graphics.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
-  graphics.fillStyle(0x312e42, 1);
-  graphics.fillRect(1, 1, TILE_SIZE - 2, TILE_SIZE - 2);
-  graphics.fillStyle(0x252233, 1);
-  graphics.fillRect(0, TILE_SIZE - 1, TILE_SIZE, 1);
-  graphics.fillRect(TILE_SIZE - 1, 0, 1, TILE_SIZE);
-  for (let i = 0; i < 7; i++) {
-    graphics.fillStyle(i % 2 === 0 ? 0x373349 : 0x2b283b, 1);
-    graphics.fillRect(
-      rng.int(2, TILE_SIZE - 3),
-      rng.int(2, TILE_SIZE - 3),
-      rng.int(1, 2),
-      1,
-    );
-  }
-  graphics.generateTexture('floor', TILE_SIZE, TILE_SIZE);
-  graphics.clear();
-
-  graphics.fillStyle(0x171422, 1);
-  graphics.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
-  graphics.fillStyle(0x3b3654, 1);
-  graphics.fillRect(0, 4, TILE_SIZE, TILE_SIZE - 4);
-  graphics.fillStyle(0x6f6790, 1);
-  graphics.fillRect(0, 0, TILE_SIZE, 4);
-  graphics.fillStyle(0x8f86b4, 1);
-  graphics.fillRect(0, 0, TILE_SIZE, 1);
-  graphics.fillStyle(0x2a253c, 1);
-  graphics.fillRect(0, 8, TILE_SIZE, 1);
-  graphics.fillRect(0, 12, TILE_SIZE, 1);
-  graphics.fillRect(5, 4, 1, 4);
-  graphics.fillRect(11, 9, 1, 3);
-  graphics.fillRect(3, 13, 1, 3);
-  graphics.fillRect(9, 4, 1, 2);
-  graphics.generateTexture('wall', TILE_SIZE, TILE_SIZE);
-  graphics.clear();
-
-  graphics.fillStyle(0x131019, 1);
-  graphics.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
-  graphics.fillStyle(0x191523, 1);
-  graphics.fillRect(0, 0, 7, 7);
-  graphics.fillRect(8, 0, 8, 7);
-  graphics.fillRect(0, 8, 4, 7);
-  graphics.fillRect(5, 8, 7, 7);
-  graphics.fillRect(13, 8, 3, 7);
-  graphics.fillStyle(0x0d0a12, 1);
-  graphics.fillRect(0, 7, TILE_SIZE, 1);
-  graphics.fillRect(0, 15, TILE_SIZE, 1);
-  graphics.fillRect(7, 0, 1, 7);
-  graphics.fillRect(4, 8, 1, 7);
-  graphics.fillRect(12, 8, 1, 7);
-  for (let i = 0; i < 6; i++) {
-    graphics.fillStyle(i % 2 === 0 ? 0x201a2c : 0x16121f, 1);
-    graphics.fillRect(
-      rng.int(1, TILE_SIZE - 2),
-      rng.int(1, TILE_SIZE - 2),
-      rng.int(1, 2),
-      1,
-    );
-  }
-  graphics.generateTexture('bedrock', TILE_SIZE, TILE_SIZE);
-  graphics.clear();
-
-  graphics.fillStyle(0x0b0811, 1);
-  graphics.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
-  graphics.fillStyle(0x2b2438, 1);
-  graphics.fillRect(0, 0, TILE_SIZE, 2);
-  graphics.fillRect(0, TILE_SIZE - 2, TILE_SIZE, 2);
-  graphics.fillStyle(0x4a405f, 1);
-  graphics.fillRect(0, 0, TILE_SIZE, 1);
-  graphics.fillStyle(0x08060d, 1);
-  graphics.fillRect(3, 2, 10, 12);
-  graphics.fillStyle(0x1b1230, 1);
-  graphics.fillRect(4, 10, 8, 3);
-  graphics.fillStyle(0x6b5a8a, 1);
-  graphics.fillRect(2, 2, 1, 12);
-  graphics.fillRect(13, 2, 1, 12);
-  graphics.generateTexture('door', TILE_SIZE, TILE_SIZE);
-  graphics.clear();
-
-  graphics.fillStyle(0x141019, 1);
-  graphics.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
-  graphics.fillStyle(0x514763, 1);
-  graphics.fillRect(1, 1, TILE_SIZE - 2, TILE_SIZE - 2);
-  graphics.fillStyle(0x6b5f82, 1);
-  graphics.fillRect(1, 1, TILE_SIZE - 2, 3);
-  graphics.fillStyle(0x382f47, 1);
-  graphics.fillRect(1, TILE_SIZE - 4, TILE_SIZE - 2, 3);
-  graphics.fillStyle(0x2b2438, 1);
-  graphics.fillRect(4, 4, 2, 2);
-  graphics.fillRect(10, 5, 2, 2);
-  graphics.fillRect(6, 10, 2, 2);
-  graphics.fillRect(11, 11, 2, 2);
-  graphics.generateTexture('cover', TILE_SIZE, TILE_SIZE);
-  graphics.clear();
-
-  graphics.fillStyle(0x120a16, 0.45);
-  graphics.fillEllipse(TILE_SIZE / 2, 14, 13, 4);
-  graphics.fillStyle(0x6b4b16, 1);
-  graphics.fillRect(2, 5, 12, 9);
-  graphics.fillStyle(0xb98a2b, 1);
-  graphics.fillRect(3, 6, 10, 7);
-  graphics.fillStyle(0xe3bd58, 1);
-  graphics.fillRect(3, 4, 10, 3);
-  graphics.fillStyle(0xffe08a, 1);
-  graphics.fillRect(4, 4, 8, 1);
-  graphics.fillStyle(0x3a270d, 1);
-  graphics.fillRect(7, 8, 2, 3);
-  graphics.fillStyle(0xfff1b8, 1);
-  graphics.fillRect(7, 8, 1, 1);
-  graphics.generateTexture('treasure', TILE_SIZE, TILE_SIZE);
-  graphics.clear();
 
   graphics.fillStyle(0x120a16, 0.5);
   graphics.fillEllipse(12, 21, 18, 5);
@@ -135,13 +45,48 @@ export function createTileTextures(scene: Phaser.Scene): void {
   graphics.fillStyle(0x2a0b17, 1);
   graphics.fillRect(8, 11, 1, 1);
   graphics.fillRect(15, 11, 1, 1);
-  graphics.fillStyle(0x2a0b17, 1);
   graphics.fillRect(9, 18, 6, 2);
   graphics.fillStyle(0xffffff, 1);
   graphics.fillRect(10, 18, 1, 1);
   graphics.fillRect(13, 18, 1, 1);
   graphics.generateTexture('boss', 24, 24);
   graphics.clear();
+
+  // Portal de salida al siguiente piso.
+  graphics.fillStyle(0x1b1230, 1);
+  graphics.fillEllipse(8, 8, 15, 15);
+  graphics.fillStyle(0x6b4bd6, 1);
+  graphics.fillEllipse(8, 8, 11, 11);
+  graphics.fillStyle(0xb69cff, 1);
+  graphics.fillEllipse(8, 8, 6, 6);
+  graphics.fillStyle(0xffffff, 1);
+  graphics.fillRect(7, 7, 2, 2);
+  graphics.generateTexture('exit', TILE_SIZE, TILE_SIZE);
+  graphics.clear();
+
+  // Marcador provisorio de NPC.
+  graphics.fillStyle(0x120a16, 0.45);
+  graphics.fillEllipse(8, 14, 10, 3);
+  graphics.fillStyle(0x2e86a8, 1);
+  graphics.fillRect(4, 7, 8, 7);
+  graphics.fillStyle(0xf0c9a0, 1);
+  graphics.fillRect(5, 2, 6, 5);
+  graphics.fillStyle(0x1b1230, 1);
+  graphics.fillRect(6, 4, 1, 1);
+  graphics.fillRect(9, 4, 1, 1);
+  graphics.generateTexture('npc', TILE_SIZE, TILE_SIZE);
+  graphics.clear();
+
+  // Marcador provisorio de tienda.
+  graphics.fillStyle(0x120a16, 0.45);
+  graphics.fillEllipse(8, 14, 10, 3);
+  graphics.fillStyle(0x8a5a2b, 1);
+  graphics.fillRect(3, 5, 10, 9);
+  graphics.fillStyle(0xe3bd58, 1);
+  graphics.fillRect(5, 7, 6, 5);
+  graphics.fillStyle(0xfff1b8, 1);
+  graphics.fillRect(7, 8, 2, 3);
+  graphics.generateTexture('shop', TILE_SIZE, TILE_SIZE);
 
   graphics.destroy();
 }

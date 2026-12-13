@@ -22,6 +22,7 @@ export class HudScene extends Phaser.Scene {
   private coinIcon!: Phaser.GameObjects.Image;
   private coinText!: Phaser.GameObjects.Text;
   private deathText!: Phaser.GameObjects.Text;
+  private roomText!: Phaser.GameObjects.Text;
 
   constructor() {
     super('Hud');
@@ -65,6 +66,16 @@ export class HudScene extends Phaser.Scene {
         strokeThickness: 4,
       })
       .setOrigin(0, 0.5);
+
+    this.roomText = this.add
+      .text(0, 0, '', {
+        fontFamily: 'monospace',
+        fontSize: '16px',
+        color: '#d9d4f2',
+        stroke: '#000000',
+        strokeThickness: 3,
+      })
+      .setOrigin(1, 0);
 
     this.deathText = this.add
       .text(0, 0, 'Has muerto\nPulsa R para reiniciar', {
@@ -111,6 +122,7 @@ export class HudScene extends Phaser.Scene {
       coinY + COIN_ICON_SIZE / 2,
     );
 
+    this.roomText.setPosition(this.scale.width - HUD_MARGIN, HUD_MARGIN);
     this.deathText.setPosition(
       this.scale.width / 2,
       this.scale.height / 2,
@@ -124,6 +136,7 @@ export class HudScene extends Phaser.Scene {
     }
 
     this.deathText.setVisible(stats.hp <= 0);
+    this.roomText.setText((this.registry.get('roomInfo') as string | undefined) ?? '');
 
     const coins =
       (this.registry.get('coins') as number | undefined) ?? 0;

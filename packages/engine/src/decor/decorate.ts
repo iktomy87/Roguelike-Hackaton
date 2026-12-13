@@ -13,6 +13,7 @@ import {
 } from './archetypes';
 import { getCatalogTile, pickWeightedTile } from './catalog';
 import { buildShapeMask, chooseShape, shapeFits } from './shapes';
+import { autotileWalls } from './walls';
 import type {
   ArchetypeDefinition,
   CatalogTile,
@@ -245,9 +246,7 @@ export function decorateRoom(
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const tile = grid.tiles[y]![x]!;
-      if (tile === 'wall') {
-        wallFrames[y]![x] = rng.pick(baseWall.frames);
-      } else {
+      if (tile !== 'wall') {
         const floor = rng.next() < 0.15 ? variantFloor : baseFloor;
         floorFrames[y]![x] = rng.pick(floor.frames);
       }
@@ -746,6 +745,18 @@ export function decorateRoom(
       continue;
     }
     spawnAt('enemy', candidate);
+  }
+
+  // Los corredores de las puertas convierten muros en suelo después de elegir
+  // frames: se completan aquí y los muros se calculan con la grilla final.
+  const finalWalls = autotileWalls(grid, baseWall);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      wallFrames[y]![x] = finalWalls[y]![x]!;
+      if (grid.tiles[y]![x] !== 'wall' && floorFrames[y]![x]! < 0) {
+        floorFrames[y]![x] = rng.pick(baseFloor.frames);
+      }
+    }
   }
 
   const result: DecoratedRoom = {

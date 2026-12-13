@@ -2,11 +2,12 @@ import Phaser from 'phaser';
 import { BootScene } from './scenes/BootScene';
 import { DungeonScene } from './scenes/DungeonScene';
 import { HudScene } from './scenes/HudScene';
+import { VOID_COLOR } from './textures';
 
-new Phaser.Game({
+const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'app',
-  backgroundColor: '#07070b',
+  backgroundColor: VOID_COLOR,
   pixelArt: true,
   roundPixels: true,
   scale: {
@@ -22,3 +23,8 @@ new Phaser.Game({
   },
   scene: [BootScene, DungeonScene, HudScene],
 });
+
+// Con ?debug se expone el juego para inspeccionarlo desde la consola.
+if (new URLSearchParams(window.location.search).has('debug')) {
+  (window as unknown as { game: Phaser.Game }).game = game;
+}

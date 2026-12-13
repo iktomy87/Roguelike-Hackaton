@@ -31,10 +31,24 @@ export function validateCatalog(catalog: TileCatalog): void {
     if (tile.spawnWeight < 0) {
       throw new Error(`El tile ${tile.id} tiene peso negativo`);
     }
-    for (const frame of tile.frames) {
+    const wallFrames = tile.wall
+      ? [
+          ...tile.wall.fill,
+          ...tile.wall.face,
+          tile.wall.edgeN,
+          tile.wall.edgeW,
+          tile.wall.edgeE,
+          tile.wall.cornerNW,
+          tile.wall.cornerNE,
+        ]
+      : [];
+    for (const frame of [...tile.frames, ...wallFrames]) {
       if (frame < 0 || frame >= catalog.meta.frameCount) {
         throw new Error(`El tile ${tile.id} referencia el frame ${frame}`);
       }
+    }
+    if (tile.tags.includes('wall') && (!tile.wall || tile.wall.fill.length === 0 || tile.wall.face.length === 0)) {
+      throw new Error(`El muro ${tile.id} necesita un set de autotile`);
     }
   }
 }

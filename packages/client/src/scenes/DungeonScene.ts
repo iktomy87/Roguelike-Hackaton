@@ -1,17 +1,18 @@
 import Phaser from 'phaser';
 import {
-  createLevel,
   createPlayerStats,
   damagePlayer,
-  getDoorAt,
-  getDoorTransition,
-  getLevelRoom,
+  generateFloor,
+  getFloorDoorAt,
+  getFloorRoom,
+  getFloorTransition,
   healPlayer,
   isPlayerAlive,
-  LEVEL_SEED,
   rollAttackDamage,
-  type GameLevel,
-  type LevelRoom,
+  type Floor,
+  type FloorEnemyKind,
+  type FloorRoom,
+  type PlacedDecor,
   type PlayerStats,
   type TileCoord,
 } from '@roguelike/engine';
@@ -22,15 +23,23 @@ import {
   PLAYER_ATTACK_HIT_DELAY_MS,
   PLAYER_ATTACK_RANGE,
 } from '../combat';
-import { TILE_SIZE } from '../textures';
+import { DUNGEON_TEXTURE, TILE_SIZE, VOID_COLOR } from '../textures';
 
+const DEFAULT_SEED = 'demo';
+const LIGHT_COLORS: Readonly<Record<string, number>> = {
+  torch: 0xffd27a,
+  brazier: 0xff7a4a,
+  candle: 0x7ab8ff,
+  'orb-blue': 0x6ab4ff,
+  'orb-green': 0x6aff8c,
+};
 const PLAYER_SPEED = 96;
 const DOOR_COOLDOWN_MS = 450;
 const CAMERA_VIEW_WIDTH_TILES = 16;
 const CAMERA_VIEW_HEIGHT_TILES = 9;
 const CAMERA_FOLLOW_LERP = 0.12;
 
-type EnemyKind = 'slime' | 'skeleton';
+type EnemyKind = FloorEnemyKind;
 type IdlePattern = 'horizontal' | 'vertical' | 'circle';
 
 interface EnemyIdleState {
@@ -110,10 +119,10 @@ export class DungeonScene extends Phaser.Scene {
   private attackKeyJ!: Phaser.Input.Keyboard.Key;
   private restartKey!: Phaser.Input.Keyboard.Key;
   private facing: Facing = 'down';
-  private level!: GameLevel;
-  private currentRoom!: LevelRoom;
+  private floor!: Floor;
+  private currentRoom!: FloorRoom;
   private roomObjects: Phaser.GameObjects.GameObject[] = [];
-  private backdrop!: Phaser.GameObjects.TileSprite;
+  private roomTweens: Phaser.Tweens.Tween[] = [];
   private playerStats!: PlayerStats;
   private doorCooldownUntil = 0;
   private attackUntil = 0;
@@ -127,12 +136,14 @@ export class DungeonScene extends Phaser.Scene {
 
   create(): void {
     const params = new URLSearchParams(window.location.search);
-    const seed = params.get('seed')?.trim() || LEVEL_SEED;
+    const seed = params.get('seed')?.trim() || DEFAULT_SEED;
+    const floorNumber = Math.max(1, Math.floor(Number(params.get('floor'))) || 1);
     this.playerDead = false;
     this.playerHitUntil = 0;
     this.doorCooldownUntil = 0;
     this.facing = 'down';
-    this.level = createLevel(seed);
+    this.floor = generateFloor(seed, { floor: floorNumber });
+    this.cameras.main.setBackgroundColor(VOID_COLOR);
     this.playerStats = createPlayerStats();
     this.registry.set('playerStats', this.playerStats);
     this.registry.set('coins', 0);
@@ -142,9 +153,6 @@ export class DungeonScene extends Phaser.Scene {
     this.enemies = this.physics.add.group();
     this.coins = this.physics.add.group();
     this.foods = this.physics.add.group();
-    this.backdrop = this.add
-      .tileSprite(0, 0, TILE_SIZE, TILE_SIZE, 'bedrock')
-      .setDepth(-10);
 
     this.createPlayer();
     this.physics.add.collider(this.player, this.walls);
@@ -158,11 +166,8 @@ export class DungeonScene extends Phaser.Scene {
       this.collectFood(food as Phaser.Physics.Arcade.Sprite);
     });
 
-    const startRoom = getLevelRoom(this.level, this.level.startRoomId);
-    this.enterRoom(
-      startRoom.id,
-      startRoom.spawn ?? this.getRoomCenter(startRoom),
-    );
+    const startRoom = getFloorRoom(this.floor, this.floor.startRoomId);
+    this.enterRoom(startRoom.id, this.getPlayerSpawn(startRoom));
 
     this.cursors = this.input.keyboard!.createCursorKeys();
     this.wasd = this.input.keyboard!.addKeys({
@@ -373,9 +378,7 @@ export class DungeonScene extends Phaser.Scene {
       const tileY = Math.floor(
         (this.player.y + offsetY * ratio) / TILE_SIZE,
       );
-      const tile = this.currentRoom.rows[tileY]?.[tileX];
-
-      if (tile === '#' || tile === 'C') {
+      if (this.isBlockedTile(tileX, tileY)) {
         return true;
       }
     }
@@ -399,9 +402,7 @@ export class DungeonScene extends Phaser.Scene {
       const tileY = Math.floor(
         (enemy.y + offsetY * ratio) / TILE_SIZE,
       );
-      const tile = this.currentRoom.rows[tileY]?.[tileX];
-
-      if (tile === '#' || tile === 'C') {
+      if (this.isBlockedTile(tileX, tileY)) {
         return false;
       }
     }
@@ -577,17 +578,24 @@ export class DungeonScene extends Phaser.Scene {
   }
 
   private enterRoom(roomId: string, spawn: TileCoord): void {
-    this.currentRoom = getLevelRoom(this.level, roomId);
+    this.currentRoom = getFloorRoom(this.floor, roomId);
     this.attackUntil = 0;
     this.attackCooldownUntil = 0;
     this.clearRoom();
     this.buildRoom(this.currentRoom);
-    this.updateBackdrop(this.currentRoom);
+    this.registry.set(
+      'roomInfo',
+      `Piso ${this.floor.floor} · ${this.currentRoom.id} · ${this.currentRoom.decorated.archetype.name}`,
+    );
     this.placePlayer(spawn);
     this.configureCamera(this.currentRoom);
   }
 
   private clearRoom(): void {
+    for (const tween of this.roomTweens) {
+      tween.remove();
+    }
+    this.roomTweens = [];
     for (const object of this.roomObjects) {
       object.destroy();
     }
@@ -598,57 +606,167 @@ export class DungeonScene extends Phaser.Scene {
     this.foods.clear(true, true);
   }
 
-  private buildRoom(room: LevelRoom): void {
-    const worldWidth = room.width * TILE_SIZE;
-    const worldHeight = room.height * TILE_SIZE;
-    this.physics.world.setBounds(0, 0, worldWidth, worldHeight);
+  private buildRoom(room: FloorRoom): void {
+    const decorated = room.decorated;
+    const { grid } = decorated;
+    this.physics.world.setBounds(
+      0,
+      0,
+      grid.width * TILE_SIZE,
+      grid.height * TILE_SIZE,
+    );
 
-    for (let y = 0; y < room.height; y++) {
-      const row = room.rows[y]!;
-      for (let x = 0; x < room.width; x++) {
-        const tile = row[x]!;
+    const isOpen = (x: number, y: number): boolean => {
+      const tile = grid.tiles[y]?.[x];
+      return tile !== undefined && tile !== 'wall';
+    };
+    // Los muros que no tocan espacio transitable no necesitan colisionador.
+    const touchesOpenSpace = (x: number, y: number): boolean => {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (isOpen(x + dx, y + dy)) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+
+    for (let y = 0; y < grid.height; y++) {
+      for (let x = 0; x < grid.width; x++) {
+        const tile = grid.tiles[y]![x]!;
         const centerX = x * TILE_SIZE + TILE_SIZE / 2;
         const centerY = y * TILE_SIZE + TILE_SIZE / 2;
 
-        if (tile === '#') {
-          const wall = this.walls.create(centerX, centerY, 'wall');
-          wall.setDepth(2);
+        if (tile === 'wall') {
+          this.addTileImage(centerX, centerY, decorated.wallFrames[y]![x]!, 2);
+          if (touchesOpenSpace(x, y)) {
+            this.addBlocker(centerX, centerY);
+          }
           continue;
         }
 
-        this.addRoomImage(centerX, centerY, 'floor', 0);
+        this.addTileImage(centerX, centerY, decorated.floorFrames[y]![x]!, 0);
 
-        if (tile === 'C') {
-          const cover = this.walls.create(centerX, centerY, 'cover');
-          cover.setDepth(2);
-        } else if (tile === 'P') {
-          const door = getDoorAt(room, x, y);
-          const image = this.addRoomImage(centerX, centerY, 'door', 2);
-          if (door?.side === 'E' || door?.side === 'O') {
-            image.setAngle(90);
-          }
-        } else if (tile === 'T') {
-          this.addRoomImage(centerX, centerY, 'treasure', 5);
-        } else if (tile === 'B') {
-          this.addRoomImage(centerX, centerY, 'boss', 5);
+        if (tile === 'door') {
+          const shade = this.add
+            .rectangle(centerX, centerY, TILE_SIZE, TILE_SIZE, 0x000000, 0.4)
+            .setDepth(1);
+          this.roomObjects.push(shade);
         }
+        if (decorated.blockedMovement[y]![x]) {
+          this.addBlocker(centerX, centerY);
+        }
+      }
+    }
+
+    for (const placed of decorated.decor) {
+      this.addDecor(placed);
+    }
+
+    for (const spawn of decorated.spawns) {
+      const centerX = spawn.x * TILE_SIZE + TILE_SIZE / 2;
+      const centerY = spawn.y * TILE_SIZE + TILE_SIZE / 2;
+      if (spawn.kind === 'boss') {
+        this.addRoomImage(centerX, centerY, 'boss', 5);
+      } else if (spawn.kind === 'exit') {
+        this.addRoomImage(centerX, centerY, 'exit', 1.5);
+      } else if (spawn.kind === 'npc') {
+        this.addRoomImage(centerX, centerY, 'npc', 5);
+      } else if (spawn.kind === 'shop') {
+        this.addRoomImage(centerX, centerY, 'shop', 5);
       }
     }
 
     this.spawnEnemies(room);
   }
 
-  private spawnEnemies(room: LevelRoom): void {
-    const groups = room.spawnGroups;
-    if (!groups) {
-      return;
+  private addTileImage(
+    x: number,
+    y: number,
+    frame: number,
+    depth: number,
+  ): Phaser.GameObjects.Image {
+    const image = this.add
+      .image(x, y, DUNGEON_TEXTURE, frame)
+      .setDepth(depth);
+    this.roomObjects.push(image);
+    return image;
+  }
+
+  private addBlocker(x: number, y: number): void {
+    const blocker = this.walls.create(
+      x,
+      y,
+      'blocker',
+    ) as Phaser.Physics.Arcade.Sprite;
+    blocker.setVisible(false);
+  }
+
+  private addDecor(placed: PlacedDecor): void {
+    const cells = placed.w * placed.h;
+    for (let yy = 0; yy < placed.h; yy++) {
+      for (let xx = 0; xx < placed.w; xx++) {
+        const frame =
+          placed.frames.length === cells
+            ? placed.frames[yy * placed.w + xx]!
+            : placed.frame;
+        const depth = placed.blocksMovement ? 3 + (placed.y + yy) * 0.01 : 1;
+        this.addTileImage(
+          (placed.x + xx) * TILE_SIZE + TILE_SIZE / 2,
+          (placed.y + yy) * TILE_SIZE + TILE_SIZE / 2,
+          frame,
+          depth,
+        );
+      }
     }
 
-    for (const tile of groups.melee) {
-      this.spawnEnemy('slime', tile);
+    if (placed.emitsLight) {
+      this.addGlow(placed);
     }
-    for (const tile of groups.ranged) {
-      this.spawnEnemy('skeleton', tile);
+  }
+
+  private addGlow(placed: PlacedDecor): void {
+    const x = (placed.x + placed.w / 2) * TILE_SIZE;
+    const y = (placed.y + placed.h / 2) * TILE_SIZE;
+    const glow = this.add
+      .image(x, y, 'glow')
+      .setDepth(6)
+      .setScale(1.6)
+      .setAlpha(0.4)
+      .setTint(LIGHT_COLORS[placed.catalogId] ?? 0xffffff)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    this.roomObjects.push(glow);
+    this.roomTweens.push(
+      this.tweens.add({
+        targets: glow,
+        alpha: { from: 0.28, to: 0.5 },
+        duration: 700 + ((placed.x * 31 + placed.y * 17) % 500),
+        yoyo: true,
+        repeat: -1,
+      }),
+    );
+  }
+
+  private isBlockedTile(x: number, y: number): boolean {
+    const { grid, blockedMovement } = this.currentRoom.decorated;
+    const tile = grid.tiles[y]?.[x];
+    return tile === undefined || tile === 'wall' || blockedMovement[y]![x]!;
+  }
+
+  private getPlayerSpawn(room: FloorRoom): TileCoord {
+    const spawn = room.decorated.spawns.find((s) => s.kind === 'player');
+    return spawn
+      ? { x: spawn.x, y: spawn.y }
+      : {
+          x: Math.floor(room.decorated.grid.width / 2),
+          y: Math.floor(room.decorated.grid.height / 2),
+        };
+  }
+
+  private spawnEnemies(room: FloorRoom): void {
+    for (const enemy of room.enemies) {
+      this.spawnEnemy(enemy.kind, { x: enemy.x, y: enemy.y });
     }
   }
 
@@ -1047,13 +1165,13 @@ export class DungeonScene extends Phaser.Scene {
     const body = this.player.body as Phaser.Physics.Arcade.Body;
     const tileX = Math.floor(body.center.x / TILE_SIZE);
     const tileY = Math.floor(body.center.y / TILE_SIZE);
-    const door = getDoorAt(this.currentRoom, tileX, tileY);
+    const door = getFloorDoorAt(this.currentRoom, tileX, tileY);
     if (!door) {
       return;
     }
 
-    const transition = getDoorTransition(
-      this.level,
+    const transition = getFloorTransition(
+      this.floor,
       this.currentRoom.id,
       door.x,
       door.y,
@@ -1066,30 +1184,23 @@ export class DungeonScene extends Phaser.Scene {
     this.enterRoom(transition.room.id, transition.spawn);
   }
 
-  private updateBackdrop(room: LevelRoom): void {
-    const worldWidth = room.width * TILE_SIZE;
-    const worldHeight = room.height * TILE_SIZE;
-
-    this.backdrop.setTexture('bedrock');
-    this.backdrop.setPosition(worldWidth / 2, worldHeight / 2);
-  }
-
   private getZoom(): number {
     const zoom = Math.min(
       this.scale.width / (CAMERA_VIEW_WIDTH_TILES * TILE_SIZE),
       this.scale.height / (CAMERA_VIEW_HEIGHT_TILES * TILE_SIZE),
     );
-    return Math.max(zoom, 0.25);
+    // Zoom entero: evita costuras entre tiles sin extruir el atlas.
+    return zoom >= 1 ? Math.floor(zoom) : Math.max(zoom, 0.25);
   }
 
-  private configureCamera(room: LevelRoom): void {
-    const worldWidth = room.width * TILE_SIZE;
-    const worldHeight = room.height * TILE_SIZE;
+  private configureCamera(room: FloorRoom): void {
+    const { grid } = room.decorated;
+    const worldWidth = grid.width * TILE_SIZE;
+    const worldHeight = grid.height * TILE_SIZE;
 
     const camera = this.cameras.main;
     camera.setSize(this.scale.width, this.scale.height);
-    const zoom = this.getZoom();
-    camera.setZoom(zoom);
+    camera.setZoom(this.getZoom());
     camera.setBounds(0, 0, worldWidth, worldHeight);
     camera.startFollow(
       this.player,
@@ -1099,20 +1210,6 @@ export class DungeonScene extends Phaser.Scene {
     );
     camera.centerOn(this.player.x, this.player.y);
     camera.setRoundPixels(true);
-
-    const padding = TILE_SIZE * 4;
-    this.backdrop.setSize(
-      Math.max(worldWidth, this.scale.width / zoom + padding),
-      Math.max(worldHeight, this.scale.height / zoom + padding),
-    );
-    this.backdrop.setPosition(worldWidth / 2, worldHeight / 2);
-  }
-
-  private getRoomCenter(room: LevelRoom): TileCoord {
-    return {
-      x: Math.floor(room.width / 2),
-      y: Math.floor(room.height / 2),
-    };
   }
 
   private handleResize(): void {

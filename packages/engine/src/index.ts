@@ -11,3 +11,5 @@ export * from './decor/shapes';
 export * from './decor/archetypes';
 export * from './decor/decorate';
 export * from './decor/ascii';
+export * from './decor/walls';
+export * from './floor';

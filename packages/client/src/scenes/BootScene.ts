@@ -6,6 +6,7 @@ import skeletonWalkUrl from '../../../../sprites/characters/Skeleton/skeleton_wa
 import skeletonAttackUrl from '../../../../sprites/characters/Skeleton/skeleton_attack.png';
 import skeletonHurtUrl from '../../../../sprites/characters/Skeleton/skeleton_hurt.png';
 import skeletonDeathUrl from '../../../../sprites/characters/Skeleton/skeleton_death.png';
+import dungeonTilesUrl from '../../../../sprites/tileset/16x16/FD_Dungeon_Free.png';
 import goldSpinUrl from '../../../../sprites/objects/Gold/gold_spin.png';
 import goldCollectUrl from '../../../../sprites/objects/Gold/gold_collect.png';
 import meatUrl from '../../../../sprites/objects/items/meat.png';
@@ -18,7 +19,7 @@ import {
   PLAYER_ATTACK_FRAME_RATE,
   PLAYER_ATTACK_FRAMES,
 } from '../combat';
-import { createTileTextures } from '../textures';
+import { createTileTextures, DUNGEON_TEXTURE, TILE_SIZE } from '../textures';
 
 const PLAYER_FRAME = 48;
 const SLIME_FRAME = 32;
@@ -88,6 +89,10 @@ export class BootScene extends Phaser.Scene {
   }
 
   preload(): void {
+    this.load.spritesheet(DUNGEON_TEXTURE, dungeonTilesUrl, {
+      frameWidth: TILE_SIZE,
+      frameHeight: TILE_SIZE,
+    });
     this.load.spritesheet('player', playerSheetUrl, {
       frameWidth: PLAYER_FRAME,
       frameHeight: PLAYER_FRAME,

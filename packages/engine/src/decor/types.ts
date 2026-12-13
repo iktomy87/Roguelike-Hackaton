@@ -21,6 +21,22 @@ export interface TileSize {
   h: number;
 }
 
+/** Piezas de autotile de pared; los números son frames del atlas. */
+export interface WallSet {
+  /** Relleno oscuro de la masa de muro. */
+  fill: number[];
+  /** Frente de ladrillo (hay suelo al sur de la celda). */
+  face: number[];
+  /** Borde superior (hay suelo al norte). */
+  edgeN: number;
+  /** Borde izquierdo (hay suelo al oeste). */
+  edgeW: number;
+  /** Borde derecho (hay suelo al este). */
+  edgeE: number;
+  cornerNW: number;
+  cornerNE: number;
+}
+
 export interface CatalogTile {
   id: string;
   frames: number[];
@@ -31,6 +47,7 @@ export interface CatalogTile {
   blocksVision: boolean;
   emitsLight: boolean;
   spawnWeight: number;
+  wall?: WallSet;
 }
 
 export interface CatalogMeta {
