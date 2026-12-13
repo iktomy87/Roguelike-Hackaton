@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import type { PlayerStats } from '@roguelike/engine';
+import type { PlayerStats, RoomRole } from '@roguelike/engine';
+import type { MinimapSnapshot } from '../minimap';
 
 const HEART_COUNT = 3;
 const HEART_SIZE = 16;
@@ -13,6 +14,19 @@ const COIN_FRAME_SIZE = 25;
 const COIN_HUD_SCALE = 2;
 const COIN_ICON_SIZE = COIN_FRAME_SIZE * COIN_HUD_SCALE;
 const COIN_TEXT_GAP = 6;
+const MINIMAP_CELL = 14;
+const MINIMAP_GAP = 4;
+const MINIMAP_PADDING = 6;
+const MINIMAP_ROOM_TEXT_GAP = 8;
+const MINIMAP_ROLE_COLORS: Record<RoomRole, number> = {
+  start: 0x64d38a,
+  combat: 0x9a93b8,
+  treasure: 0xe0b84e,
+  npc: 0x6fa8ff,
+  shop: 0x5fd4c8,
+  boss: 0xd45b62,
+  exit: 0xb88cff,
+};
 
 type HeartState = 'empty' | 'half' | 'full';
 
@@ -27,6 +41,8 @@ export class HudScene extends Phaser.Scene {
   private dodgeText!: Phaser.GameObjects.Text;
   private toastText!: Phaser.GameObjects.Text;
   private winText!: Phaser.GameObjects.Text;
+  private minimapGraphics!: Phaser.GameObjects.Graphics;
+  private minimapKey = '';
 
   constructor() {
     super('Hud');
@@ -37,6 +53,7 @@ export class HudScene extends Phaser.Scene {
     this.cameras.main.transparent = true;
     this.hearts = [];
     this.shields = [];
+    this.minimapGraphics = this.add.graphics().setDepth(10);
 
     for (let index = 0; index < HEART_COUNT; index++) {
       this.hearts.push(
@@ -156,6 +173,7 @@ export class HudScene extends Phaser.Scene {
     this.hintText.setPosition(this.scale.width / 2, this.scale.height - 24);
     this.dodgeText.setPosition(HUD_MARGIN, this.scale.height - HUD_MARGIN);
     this.toastText.setPosition(this.scale.width / 2, HUD_MARGIN + 28);
+    this.renderMinimap(true);
   }
 
   private refresh(): void {
@@ -231,5 +249,105 @@ export class HudScene extends Phaser.Scene {
         shield.setTexture(key);
       }
     });
+
+    this.renderMinimap();
+  }
+
+  private renderMinimap(force = false): void {
+    const snapshot = this.registry.get('minimap') as
+      | MinimapSnapshot
+      | null
+      | undefined;
+    const width = this.scale.width;
+    const key = snapshot
+      ? `${snapshot.floor}:${snapshot.revision}:${width}x${this.scale.height}`
+      : `none:${width}x${this.scale.height}`;
+    if (!force && key === this.minimapKey) {
+      return;
+    }
+    this.minimapKey = key;
+
+    this.minimapGraphics.clear();
+    if (!snapshot) {
+      this.minimapGraphics.setVisible(false);
+      this.roomText.setPosition(width - HUD_MARGIN, HUD_MARGIN);
+      return;
+    }
+
+    const mapWidth =
+      snapshot.columns * MINIMAP_CELL +
+      (snapshot.columns - 1) * MINIMAP_GAP +
+      MINIMAP_PADDING * 2;
+    const mapHeight =
+      snapshot.rows * MINIMAP_CELL +
+      (snapshot.rows - 1) * MINIMAP_GAP +
+      MINIMAP_PADDING * 2;
+    const originX = width - HUD_MARGIN - mapWidth;
+    const originY = HUD_MARGIN;
+    const cellX = (x: number): number =>
+      MINIMAP_PADDING + x * (MINIMAP_CELL + MINIMAP_GAP);
+    const cellY = (y: number): number =>
+      MINIMAP_PADDING + y * (MINIMAP_CELL + MINIMAP_GAP);
+
+    this.minimapGraphics.setVisible(true).setPosition(originX, originY);
+    this.minimapGraphics
+      .fillStyle(0x0b0b12, 0.82)
+      .fillRoundedRect(0, 0, mapWidth, mapHeight, 6);
+    this.minimapGraphics
+      .lineStyle(2, 0x4a4366, 0.9)
+      .strokeRoundedRect(0, 0, mapWidth, mapHeight, 6);
+
+    for (const link of snapshot.links) {
+      this.minimapGraphics.lineStyle(4, 0x2a243a, 1);
+      this.minimapGraphics.lineBetween(
+        cellX(link.x1) + MINIMAP_CELL / 2,
+        cellY(link.y1) + MINIMAP_CELL / 2,
+        cellX(link.x2) + MINIMAP_CELL / 2,
+        cellY(link.y2) + MINIMAP_CELL / 2,
+      );
+      this.minimapGraphics.lineStyle(2, 0x5c5478, 1);
+      this.minimapGraphics.lineBetween(
+        cellX(link.x1) + MINIMAP_CELL / 2,
+        cellY(link.y1) + MINIMAP_CELL / 2,
+        cellX(link.x2) + MINIMAP_CELL / 2,
+        cellY(link.y2) + MINIMAP_CELL / 2,
+      );
+    }
+
+    for (const room of snapshot.rooms) {
+      const x = cellX(room.x);
+      const y = cellY(room.y);
+      this.minimapGraphics.fillStyle(
+        MINIMAP_ROLE_COLORS[room.role],
+        room.current ? 1 : 0.7,
+      );
+      this.minimapGraphics.fillRoundedRect(x, y, MINIMAP_CELL, MINIMAP_CELL, 3);
+      this.minimapGraphics.lineStyle(
+        room.current ? 2 : 1,
+        room.current ? 0xffffff : 0x1c1828,
+        1,
+      );
+      this.minimapGraphics.strokeRoundedRect(
+        x,
+        y,
+        MINIMAP_CELL,
+        MINIMAP_CELL,
+        3,
+      );
+      if (room.cleared && !room.current) {
+        this.minimapGraphics
+          .fillStyle(0xffffff, 0.55)
+          .fillCircle(
+            x + MINIMAP_CELL / 2,
+            y + MINIMAP_CELL / 2,
+            1.5,
+          );
+      }
+    }
+
+    this.roomText.setPosition(
+      width - HUD_MARGIN,
+      originY + mapHeight + MINIMAP_ROOM_TEXT_GAP,
+    );
   }
 }

@@ -44,6 +44,7 @@ import {
   PLAYER_ATTACK_HIT_DELAY_MS,
   PLAYER_ATTACK_RANGE,
 } from '../combat';
+import { createMinimapSnapshot } from '../minimap';
 import { DUNGEON_TEXTURE, TILE_SIZE, VOID_COLOR } from '../textures';
 
 const DEFAULT_SEED = 'demo';
@@ -151,6 +152,7 @@ export class DungeonScene extends Phaser.Scene {
   private attackCooldownUntil = 0;
   private playerHitUntil = 0;
   private playerDead = false;
+  private minimapRevision = 0;
 
   constructor() {
     super('Dungeon');
@@ -165,6 +167,7 @@ export class DungeonScene extends Phaser.Scene {
       Math.max(1, Math.floor(Number(params.get('floor'))) || 1);
     this.playerDead = false;
     this.playerHitUntil = 0;
+    this.minimapRevision = 0;
     this.doorCooldownUntil = 0;
     this.facing = 'down';
     this.floor = generateFloor(seed, { floor: floorNumber });
@@ -176,6 +179,7 @@ export class DungeonScene extends Phaser.Scene {
     this.registry.set('runStatus', 'playing');
     this.registry.set('hint', '');
     this.registry.set('toast', null);
+    this.registry.set('minimap', null);
     this.chestSprites = new Map();
     this.exitPortal = undefined;
     this.cameras.main.setBackgroundColor(VOID_COLOR);
@@ -859,6 +863,16 @@ export class DungeonScene extends Phaser.Scene {
     this.registry.set(
       'roomInfo',
       `Piso ${this.floor.floor} · ${room.id} · ${room.decorated.archetype.name}${cleared}`,
+    );
+    this.minimapRevision += 1;
+    this.registry.set(
+      'minimap',
+      createMinimapSnapshot(
+        this.floor,
+        this.run,
+        this.currentRoom.id,
+        this.minimapRevision,
+      ),
     );
   }
 
