@@ -338,6 +338,8 @@ export class DungeonScene extends Phaser.Scene {
   private cheatsEnabled = false;
   private cheatBuffer: string[] = [];
   private companionChatOverlay?: CompanionChatOverlay;
+  private pauseRoot?: HTMLDivElement;
+  private paused = false;
   private activeCompanionKind?: FriendlyNpcKind;
   private currentMusicKey?: string;
 
@@ -490,6 +492,8 @@ export class DungeonScene extends Phaser.Scene {
       onClose: () => this.closeCompanionChat(),
     });
 
+    this.paused = false;
+    this.buildPauseMenu();
     this.scale.on(Phaser.Scale.Events.RESIZE, this.handleResize, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off(Phaser.Scale.Events.RESIZE, this.handleResize, this);
@@ -501,6 +505,9 @@ export class DungeonScene extends Phaser.Scene {
       this.input.keyboard?.off('keydown', this.handleCheatKey, this);
       this.companionChatOverlay?.destroy();
       this.companionChatOverlay = undefined;
+      this.pauseRoot?.remove();
+      this.pauseRoot = undefined;
+      this.paused = false;
       if (this.currentMusicKey) {
         this.sound.stopByKey(this.currentMusicKey);
       }
@@ -508,6 +515,21 @@ export class DungeonScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    // ESC abre/cierra el menú de pausa (salvo con un diálogo o chat abierto,
+    // donde ESC ya cierra ese diálogo).
+    if (
+      Phaser.Input.Keyboard.JustDown(this.escapeKey) &&
+      !this.activeNpc &&
+      !this.activeCompanionKind &&
+      isPlayerAlive(this.playerStats) &&
+      this.run.status !== 'won'
+    ) {
+      this.setPaused(!this.paused);
+    }
+    if (this.paused) {
+      return;
+    }
+
     if (!isPlayerAlive(this.playerStats)) {
       this.handlePlayerDeath();
       if (Phaser.Input.Keyboard.JustDown(this.restartKey)) {
@@ -1389,6 +1411,90 @@ export class DungeonScene extends Phaser.Scene {
     );
   }
 
+  private buildPauseMenu(): void {
+    this.pauseRoot?.remove();
+    const root = document.createElement('div');
+    root.hidden = true;
+    root.style.cssText =
+      'position:fixed;inset:0;z-index:50;display:none;align-items:center;' +
+      'justify-content:center;background:rgba(5,5,16,0.72);' +
+      'font-family:ui-monospace,Menlo,Consolas,monospace;color:#e8e4ff;';
+    const panel = document.createElement('div');
+    panel.style.cssText =
+      'min-width:280px;padding:24px 28px;background:#14122a;' +
+      'border:3px solid #6f63b8;box-shadow:0 0 0 3px #0a0918;' +
+      'text-align:center;image-rendering:pixelated;';
+    const title = document.createElement('div');
+    title.textContent = 'PAUSA';
+    title.style.cssText = 'font-size:26px;letter-spacing:6px;margin-bottom:18px;';
+    panel.appendChild(title);
+
+    const makeButton = (label: string, onClick: () => void): HTMLButtonElement => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.style.cssText =
+        'display:block;width:100%;margin:8px 0;padding:10px 14px;font:inherit;' +
+        'font-size:16px;color:#e8e4ff;background:#2a2550;border:2px solid #6f63b8;' +
+        'cursor:pointer;';
+      button.addEventListener('mouseenter', () => {
+        button.style.background = '#3b3470';
+      });
+      button.addEventListener('mouseleave', () => {
+        button.style.background = '#2a2550';
+      });
+      button.addEventListener('click', () => {
+        button.blur();
+        onClick();
+      });
+      return button;
+    };
+    panel.appendChild(makeButton('Reanudar (Esc)', () => this.setPaused(false)));
+    panel.appendChild(
+      makeButton('Reiniciar partida', () => {
+        this.setPaused(false);
+        this.registry.set('carry', undefined);
+        this.registry.set('floorNumber', undefined);
+        this.scene.stop('Hud');
+        this.scene.restart();
+      }),
+    );
+    const help = document.createElement('div');
+    help.style.cssText = 'margin-top:14px;font-size:12px;line-height:1.6;opacity:0.75;';
+    help.innerHTML =
+      'WASD / flechas · mover<br>Espacio / J · atacar<br>Shift / K · esquivar<br>' +
+      'E · interactuar<br>1-4 · consumibles';
+    panel.appendChild(help);
+    root.appendChild(panel);
+    document.body.appendChild(root);
+    this.pauseRoot = root;
+  }
+
+  private setPaused(paused: boolean): void {
+    if (paused === this.paused) {
+      return;
+    }
+    this.paused = paused;
+    if (paused) {
+      this.player.setVelocity(0, 0);
+      this.physics.pause();
+      this.anims.pauseAll();
+      this.tweens.pauseAll();
+      this.time.paused = true;
+      this.sound.pauseAll();
+    } else {
+      this.physics.resume();
+      this.anims.resumeAll();
+      this.tweens.resumeAll();
+      this.time.paused = false;
+      this.sound.resumeAll();
+    }
+    if (this.pauseRoot) {
+      this.pauseRoot.hidden = !paused;
+      this.pauseRoot.style.display = paused ? 'flex' : 'none';
+    }
+  }
+
   private closeCompanionChat(): void {
     if (!this.activeCompanionKind) {
       return;
@@ -1461,10 +1567,8 @@ export class DungeonScene extends Phaser.Scene {
     if (item) {
       // El ítem cae entre el cofre y el jugador, donde se puede pisar.
       this.dropItem(item.id, (cx + this.player.x) / 2, (cy + this.player.y) / 2, 700);
-      this.playSfx(SFX.itemEquip);
-    } else {
-      this.playSfx(SFX.coin);
     }
+    this.playSfx(SFX.itemEquip);
     this.showToast(
       item
         ? `Cofre: +${loot.coins} monedas · ${item.name}`
@@ -1592,16 +1696,12 @@ export class DungeonScene extends Phaser.Scene {
           ? `${item.name}${result.stacks > 1 ? ` ×${result.stacks}` : ''}: ${item.description}`
           : `${item.name}: ya tenés el máximo`,
       );
-      if (result.ok) {
-        this.playSfx(SFX.itemEquip);
-        if (result.hpGained > 0) {
-          this.spawnDamageText(this.player.x, this.player.y - 14, `+${result.hpGained}`, '#7dff8a', true);
-        }
+      if (result.ok && result.hpGained > 0) {
+        this.spawnDamageText(this.player.x, this.player.y - 14, `+${result.hpGained}`, '#7dff8a', true);
       }
     } else if (item.kind === 'weapon') {
       const { previousId } = equipWeapon(this.character, ITEM_CATALOG, item.id);
       taken = true;
-      this.playSfx(SFX.itemEquip);
       this.dropItem(previousId, this.player.x + 18, this.player.y, 1800);
       this.showToast(`Arma: ${item.name} · ${item.description}`);
     } else {
@@ -1609,17 +1709,13 @@ export class DungeonScene extends Phaser.Scene {
       if (slot >= 0) {
         this.consumables[slot] = item.id;
         taken = true;
-        this.playSfx(SFX.itemEquip);
         this.showToast(`${item.name} guardado en [${slot + 1}]`);
       } else if (
         this.playerStats.hp < this.playerStats.maxHp &&
         canUseConsumable(this.character, item)
       ) {
-        const result = useConsumable(this.character, ITEM_CATALOG, item.id);
+        useConsumable(this.character, ITEM_CATALOG, item.id);
         taken = true;
-        if (result.ok && (result.healed > 0 || result.regen)) {
-          this.playSfx(SFX.heartCollect);
-        }
         this.showToast(`Usaste ${item.name}`);
       } else {
         this.showToast('Inventario lleno');
@@ -1630,6 +1726,7 @@ export class DungeonScene extends Phaser.Scene {
     if (!taken) {
       return;
     }
+    this.playSfx(item.kind === 'consumable' ? SFX.heartCollect : SFX.itemEquip);
     this.removePickupEntry(id);
     const body = sprite.body as Phaser.Physics.Arcade.Body;
     body.enable = false;
@@ -1655,6 +1752,7 @@ export class DungeonScene extends Phaser.Scene {
       return;
     }
     this.consumables[index] = null;
+    this.playSfx(SFX.heartCollect);
     const parts: string[] = [];
     if (result.healed > 0) {
       parts.push(`+${result.healed} vida`);
@@ -1662,11 +1760,6 @@ export class DungeonScene extends Phaser.Scene {
     }
     if (result.regen) {
       parts.push('regeneración');
-    }
-    if (result.healed > 0 || result.regen) {
-      this.playSfx(SFX.heartCollect);
-    } else if (result.buffs.length > 0) {
-      this.playSfx(SFX.itemEquip);
     }
     parts.push(...result.buffs);
     this.showToast(`${item.name}: ${parts.join(' · ')}`);
