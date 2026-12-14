@@ -9,6 +9,7 @@ export interface NpcDefinition {
   texture: string;
   idleAnimation: string;
   walkAnimation: string;
+  attackAnimation: string;
   scale: number;
   originY: number;
   body: {
@@ -46,6 +47,7 @@ export const NPC_DEFINITIONS: Readonly<
     texture: 'npc-soldier',
     idleAnimation: 'npc-soldier-idle',
     walkAnimation: 'npc-soldier-walk',
+    attackAnimation: 'npc-soldier-attack',
     scale: 1.1,
     originY: 0.6,
     body: { width: 21, height: 20, offsetX: 34, offsetY: 38 },
@@ -61,6 +63,7 @@ export const NPC_DEFINITIONS: Readonly<
     texture: 'npc-friendly-slime',
     idleAnimation: 'npc-friendly-slime-idle',
     walkAnimation: 'npc-friendly-slime-walk',
+    attackAnimation: 'npc-friendly-slime-attack',
     scale: 1,
     originY: 0.6,
     body: { width: 17, height: 13, offsetX: 39, offsetY: 44 },

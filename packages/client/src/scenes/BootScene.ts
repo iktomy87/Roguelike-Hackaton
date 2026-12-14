@@ -12,8 +12,10 @@ import goldCollectUrl from '../../../../sprites/objects/Gold/gold_collect.png';
 import chestObjectUrl from '../../../../sprites/objects/chest_01.png';
 import soldierIdleUrl from '../../../../sprites/characters/Soldier/Human_Soldier_Sword_Shield_Idle-Sheet.png';
 import soldierWalkUrl from '../../../../sprites/characters/Soldier/Human_Soldier_Sword_Shield_Walk-Sheet.png';
+import soldierAttackUrl from '../../../../sprites/characters/Soldier/Human_Soldier_Sword_Shield_Attack1-Sheet.png';
 import friendlySlimeIdleUrl from '../../../../sprites/characters/Friendly_Slime/Monster_Slime_Idle-Sheet.png';
 import friendlySlimeWalkUrl from '../../../../sprites/characters/Friendly_Slime/Monster_Slime_Walk-Sheet.png';
+import friendlySlimeAttackUrl from '../../../../sprites/characters/Friendly_Slime/Monster_Slime_Attack1-Sheet.png';
 import heartEmptyUrl from '../../../../sprites/GUI/HUD Containers/Heart Red/empty.png';
 import heartFullUrl from '../../../../sprites/GUI/HUD Containers/Heart Red/full.png';
 import heartHalfUrl from '../../../../sprites/GUI/HUD Containers/Heart Red/half.png';
@@ -172,6 +174,14 @@ export class BootScene extends Phaser.Scene {
       frameHeight: NPC_FRAME,
     });
     this.load.spritesheet('npc-friendly-slime-walk', friendlySlimeWalkUrl, {
+      frameWidth: NPC_FRAME,
+      frameHeight: NPC_FRAME,
+    });
+    this.load.spritesheet('npc-soldier-attack', soldierAttackUrl, {
+      frameWidth: NPC_FRAME,
+      frameHeight: NPC_FRAME,
+    });
+    this.load.spritesheet('npc-friendly-slime-attack', friendlySlimeAttackUrl, {
       frameWidth: NPC_FRAME,
       frameHeight: NPC_FRAME,
     });
@@ -367,5 +377,23 @@ function createNpcAnimations(scene: Phaser.Scene): void {
     }),
     frameRate: 8,
     repeat: -1,
+  });
+  scene.anims.create({
+    key: 'npc-soldier-attack',
+    frames: scene.anims.generateFrameNumbers('npc-soldier-attack', {
+      start: 0,
+      end: 7,
+    }),
+    frameRate: 16,
+    repeat: 0,
+  });
+  scene.anims.create({
+    key: 'npc-friendly-slime-attack',
+    frames: scene.anims.generateFrameNumbers('npc-friendly-slime-attack', {
+      start: 0,
+      end: 7,
+    }),
+    frameRate: 16,
+    repeat: 0,
   });
 }

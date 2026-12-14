@@ -97,6 +97,7 @@ const LIGHT_COLORS: Readonly<Record<string, number>> = {
   candle: 0x7ab8ff,
   'orb-blue': 0x6ab4ff,
   'orb-green': 0x6aff8c,
+  'orb-red': 0xff6a6a,
 };
 const PLAYER_SPEED = 96;
 const DOOR_COOLDOWN_MS = 450;
@@ -156,14 +157,15 @@ const COMPANION_STOP_DISTANCE = 4;
 const COMPANION_PATH_REFRESH_MS = 300;
 const COMPANION_TELEPORT_DISTANCE = TILE_SIZE * 9;
 const COMPANION_STEER = 0.35;
+const COMPANION_ATTACK_ANIM_MS = 500;
 const COMPANION_AGGRO_PX = TILE_SIZE * 5;
 const COMPANION_LEASH_PX = TILE_SIZE * 8;
 const COMPANION_ATTACK: Record<
   FriendlyNpcKind,
   { range: number; damage: number; cooldownMs: number }
 > = {
-  soldier: { range: 22, damage: 5, cooldownMs: 650 },
-  'friendly-slime': { range: 18, damage: 2, cooldownMs: 450 },
+  soldier: { range: 22, damage: 5, cooldownMs: 800 },
+  'friendly-slime': { range: 18, damage: 3, cooldownMs: 700 },
 };
 const CHEAT_COIN_REWARD = 100;
 const CHEAT_SEQUENCE = [
@@ -2022,7 +2024,11 @@ export class DungeonScene extends Phaser.Scene {
       .setDepth(6)
       .setScale(1.6)
       .setAlpha(0.4)
-      .setTint(LIGHT_COLORS[placed.catalogId] ?? 0xffffff)
+      .setTint(
+        LIGHT_COLORS[placed.catalogId] ??
+          LIGHT_COLORS[placed.catalogId.replace(/-(rose|grey|violet)$/, '')] ??
+          0xffffff,
+      )
       .setBlendMode(Phaser.BlendModes.ADD);
     this.roomObjects.push(glow);
     this.roomTweens.push(
@@ -2205,13 +2211,28 @@ export class DungeonScene extends Phaser.Scene {
     damage: number,
   ): void {
     const kind = enemy.getData('enemyKind') as EnemyKind;
+    const companionKind =
+      (companion.getData('npcKind') as FriendlyNpcKind | undefined) ?? 'soldier';
+    const definition = npcDefinition(companionKind);
+    // La animación de ataque (8 frames a 16 fps = 500 ms) manda sobre idle/walk;
+    // el golpe conecta a mitad de la animación.
+    companion.setVelocity(0, 0);
+    companion.setFlipX(enemy.x < companion.x);
+    companion.setData('attackingUntil', this.time.now + COMPANION_ATTACK_ANIM_MS);
+    companion.anims.play(definition.attackAnimation, true);
     this.playSfx(SFX.swipe);
-    // Pequeño “golpe” visual: el compañero se lanza hacia el enemigo.
-    const dir = directionBetween(companion, enemy);
-    companion.setVelocity(dir.x * 140, dir.y * 140);
-    companion.setTint(0xfff2a0);
-    this.time.delayedCall(100, () => companion.active && companion.clearTint());
-    this.damageEnemy(enemy, kind, damage, false, companion);
+    this.time.delayedCall(COMPANION_ATTACK_ANIM_MS * 0.45, () => {
+      if (
+        !companion.active ||
+        !enemy.active ||
+        enemy.getData('dead') ||
+        Math.hypot(enemy.x - companion.x, enemy.y - companion.y) >
+          COMPANION_ATTACK[companionKind].range * 1.6
+      ) {
+        return;
+      }
+      this.damageEnemy(enemy, kind, damage, false, companion);
+    });
   }
 
   private updateCompanions(delta: number): void {
@@ -2228,6 +2249,10 @@ export class DungeonScene extends Phaser.Scene {
         'soldier';
       const definition = npcDefinition(kind);
       const followPoint = this.companionPoint(index);
+      if (now < ((companion.getData('attackingUntil') as number | undefined) ?? 0)) {
+        companion.setVelocity(0, 0);
+        return;
+      }
       const toPlayer = Math.hypot(
         this.player.x - companion.x,
         this.player.y - companion.y,
@@ -2254,6 +2279,7 @@ export class DungeonScene extends Phaser.Scene {
         ) {
           companion.setData('attackReadyAt', now + attack.cooldownMs);
           this.companionAttack(companion, foe, attack.damage);
+          return;
         }
       }
 

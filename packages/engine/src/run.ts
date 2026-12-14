@@ -169,8 +169,8 @@ export function openChest(
 
 export function getBossStats(floorNumber: number): BossStats {
   return {
-    hp: 300 + (floorNumber - 1) * 100,
-    damage: 25 + (floorNumber - 1) * 5,
+    hp: 220 + (floorNumber - 1) * 80,
+    damage: 18 + (floorNumber - 1) * 4,
     attackCooldownMs: 1100,
     scale: 1.6,
     coinReward: 40 + floorNumber * 10,

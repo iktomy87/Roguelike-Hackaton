@@ -78,3 +78,15 @@ describe('autotileWalls', () => {
     expect(autotileWalls(grid, wall)).toEqual(autotileWalls(grid, wall));
   });
 });
+
+describe('orbes', () => {
+  it('los orbes son sprites de 2 tiles (orbe + base) y nunca usan frames sueltos', () => {
+    const loose = new Set([528, 532, 536, 540]);
+    for (const tile of TILE_CATALOG.tiles.filter((t) => t.id.startsWith('orb-'))) {
+      expect(tile.size).toEqual({ w: 1, h: 2 });
+      expect(tile.frames).toHaveLength(2);
+      expect(tile.frames.some((f) => loose.has(f))).toBe(false);
+      expect(tile.frames[1]).toBe(tile.frames[0]! + 32);
+    }
+  });
+});
