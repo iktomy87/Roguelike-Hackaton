@@ -48,6 +48,8 @@ export class HudScene extends Phaser.Scene {
   private npcPrompt!: Phaser.GameObjects.Text;
   private minimapGraphics!: Phaser.GameObjects.Graphics;
   private minimapKey = '';
+  private inventoryObjects: Phaser.GameObjects.GameObject[] = [];
+  private inventoryKey = '';
 
   constructor() {
     super('Hud');
@@ -243,6 +245,7 @@ export class HudScene extends Phaser.Scene {
 
     this.deathText.setVisible(stats.hp <= 0);
 
+    this.refreshInventory();
     this.dodgeText.setAlpha(this.registry.get('dodgeReady') === 0 ? 0.35 : 1);
     const won = this.registry.get('runStatus') === 'won';
     if (won) {
@@ -430,5 +433,95 @@ export class HudScene extends Phaser.Scene {
       width - HUD_MARGIN,
       originY + mapHeight + MINIMAP_ROOM_TEXT_GAP,
     );
+  }
+
+  private refreshInventory(): void {
+    const inventory = this.registry.get('inventory') as
+      | {
+          weapon: { icon: string; name: string };
+          relics: { icon: string; name: string; stacks: number }[];
+          consumables: ({ icon: string; name: string } | null)[];
+        }
+      | undefined;
+    const key =
+      JSON.stringify(inventory ?? null) +
+      `|${this.scale.width}x${this.scale.height}`;
+    if (!inventory || key === this.inventoryKey) {
+      return;
+    }
+    this.inventoryKey = key;
+    for (const object of this.inventoryObjects) {
+      object.destroy();
+    }
+    this.inventoryObjects = [];
+
+    const size = 16 * 2;
+    const gap = 6;
+    const y = this.scale.height - HUD_MARGIN - size - 28;
+    const textStyle = {
+      fontFamily: 'monospace',
+      fontSize: '12px',
+      color: '#ffffff',
+      stroke: '#000000',
+      strokeThickness: 3,
+    };
+    const add = <T extends Phaser.GameObjects.GameObject>(object: T): T => {
+      this.inventoryObjects.push(object);
+      return object;
+    };
+    const slot = (
+      x: number,
+      icon: string | null,
+      label: string,
+      badge?: string,
+    ) => {
+      add(
+        this.add
+          .rectangle(x, y, size + 6, size + 6, 0x101026, 0.75)
+          .setOrigin(0)
+          .setStrokeStyle(1, 0x55558a),
+      );
+      if (icon) {
+        add(
+          this.add
+            .image(x + 3 + size / 2, y + 3 + size / 2, icon)
+            .setScale(2),
+        );
+      }
+      if (badge) {
+        add(
+          this.add
+            .text(x + size - 4, y + size - 8, badge, textStyle)
+            .setOrigin(0),
+        );
+      }
+      add(
+        this.add.text(x + 2, y - 14, label, {
+          ...textStyle,
+          fontSize: '10px',
+          strokeThickness: 2,
+        }),
+      );
+    };
+
+    const stride = size + 6 + gap;
+    // Consumibles a la izquierda (teclas 1–4), arma y reliquias a la derecha.
+    let x = HUD_MARGIN;
+    inventory.consumables.forEach((item, index) => {
+      slot(x, item?.icon ?? null, String(index + 1));
+      x += stride;
+    });
+    x += gap * 2;
+    slot(x, inventory.weapon.icon, 'arma');
+    x += stride + gap;
+    for (const relic of inventory.relics) {
+      slot(
+        x,
+        relic.icon,
+        '',
+        relic.stacks > 1 ? `×${relic.stacks}` : undefined,
+      );
+      x += stride;
+    }
   }
 }

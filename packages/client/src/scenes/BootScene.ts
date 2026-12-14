@@ -10,7 +10,6 @@ import dungeonTilesUrl from '../../../../sprites/tileset/16x16/FD_Dungeon_Free.p
 import goldSpinUrl from '../../../../sprites/objects/Gold/gold_spin.png';
 import goldCollectUrl from '../../../../sprites/objects/Gold/gold_collect.png';
 import chestObjectUrl from '../../../../sprites/objects/chest_01.png';
-import meatUrl from '../../../../sprites/objects/items/meat.png';
 import soldierIdleUrl from '../../../../sprites/characters/Soldier/Human_Soldier_Sword_Shield_Idle-Sheet.png';
 import soldierWalkUrl from '../../../../sprites/characters/Soldier/Human_Soldier_Sword_Shield_Walk-Sheet.png';
 import friendlySlimeIdleUrl from '../../../../sprites/characters/Friendly_Slime/Monster_Slime_Idle-Sheet.png';
@@ -36,6 +35,13 @@ import hurtSfxUrl from '../../../../sound/sfx/hurt.wav';
 import itemEquipSfxUrl from '../../../../sound/sfx/item_equip.wav';
 import loseSfxUrl from '../../../../sound/sfx/lose.wav';
 import swipeSfxUrl from '../../../../sound/sfx/swipe.wav';
+
+const itemIconUrls = import.meta.glob('../../../../sprites/objects/items/*.png', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+}) as Record<string, string>;
+
 import {
   MUSIC_BOSS_KEY,
   MUSIC_COMMON_KEY,
@@ -170,7 +176,10 @@ export class BootScene extends Phaser.Scene {
       frameHeight: NPC_FRAME,
     });
 
-    this.load.image('food-meat', meatUrl);
+    for (const [path, url] of Object.entries(itemIconUrls)) {
+      const name = path.split('/').pop()!.replace(/\.png$/, '');
+      this.load.image(`item-${name}`, url);
+    }
     this.load.image('hud-heart-empty', heartEmptyUrl);
     this.load.image('hud-heart-half', heartHalfUrl);
     this.load.image('hud-heart-full', heartFullUrl);

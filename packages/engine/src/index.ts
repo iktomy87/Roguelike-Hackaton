@@ -16,4 +16,5 @@ export * from './floor';
 export * from './run';
 export * from './pathfinding';
 export * from './combat';
-export * from './items/index';
+export * from './items';
+export * from './fov';

@@ -16,6 +16,7 @@ export interface RoomProgress {
   /** Claves "x,y" de los cofres abiertos. */
   openedChests: Set<string>;
   bossDefeated: boolean;
+  /** Celdas ya vistas (niebla de guerra). Se crea al entrar a la sala. */
   explored: boolean[][] | null;
 }
 
@@ -27,12 +28,9 @@ export interface RunState {
   rooms: Map<string, RoomProgress>;
 }
 
+/** Monedas del cofre. Los ítems se sortean aparte con `rollItemDrop`. */
 export interface ChestLoot {
   coins: number;
-  /** Vida que recupera el jugador al abrirlo. */
-  heal: number;
-  /** Mejora permanente de ataque (0 si no hay). */
-  attackBonus: number;
 }
 
 export interface BossStats {
@@ -65,16 +63,12 @@ export function getRoomProgress(run: RunState, roomId: string): RoomProgress {
   return progress;
 }
 
-export function getExploredMap(
-  run: RunState,
-  room: FloorRoom,
-): boolean[][] {
+/** Mapa de celdas exploradas de la sala (se crea vacío la primera vez). */
+export function getExploredMap(run: RunState, room: FloorRoom): boolean[][] {
   const progress = getRoomProgress(run, room.id);
   if (!progress.explored) {
-    progress.explored = createBooleanMap(
-      room.decorated.grid.width,
-      room.decorated.grid.height,
-    );
+    const { width, height } = room.decorated.grid;
+    progress.explored = createBooleanMap(width, height);
   }
   return progress.explored;
 }
@@ -155,11 +149,7 @@ export function rollChestLoot(
   const rng = createRng(
     `${floor.seed}::floor:${floor.floor}::chest:${roomId}:${chestKey(tile)}`,
   );
-  return {
-    coins: rng.int(8, 18) + floor.floor * 3,
-    heal: rng.next() < 0.5 ? 20 : 0,
-    attackBonus: rng.next() < 0.25 ? 4 : 0,
-  };
+  return { coins: rng.int(8, 18) + floor.floor * 3 };
 }
 
 /** Abre el cofre una sola vez. Devuelve null si ya estaba abierto. */

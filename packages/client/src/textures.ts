@@ -19,6 +19,31 @@ export const VOID_COLOR = '#0f0f26';
 export function createTileTextures(scene: Phaser.Scene): void {
   scene.textures.createCanvas('blocker', TILE_SIZE, TILE_SIZE);
 
+  const light = scene.textures.createCanvas('light', 256, 256);
+  if (light) {
+    const context = light.getContext();
+    const gradient = context.createRadialGradient(128, 128, 0, 128, 128, 128);
+    gradient.addColorStop(0, 'rgba(255,255,255,1)');
+    gradient.addColorStop(0.35, 'rgba(255,255,255,0.92)');
+    gradient.addColorStop(0.65, 'rgba(255,255,255,0.45)');
+    gradient.addColorStop(0.88, 'rgba(255,255,255,0.1)');
+    gradient.addColorStop(1, 'rgba(255,255,255,0)');
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, 256, 256);
+    light.refresh();
+  }
+
+  const fallback = scene.textures.createCanvas('item-fallback', TILE_SIZE, TILE_SIZE);
+  if (fallback) {
+    const context = fallback.getContext();
+    context.fillStyle = '#6b4aa8';
+    context.fillRect(2, 2, 12, 12);
+    context.fillStyle = '#f4e6ff';
+    context.fillRect(7, 5, 2, 4);
+    context.fillRect(7, 10, 2, 2);
+    fallback.refresh();
+  }
+
   const glow = scene.textures.createCanvas('glow', 64, 64);
   if (glow) {
     const context = glow.getContext();
