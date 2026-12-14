@@ -3,6 +3,8 @@ import type { FriendlyNpcKind } from '@roguelike/engine';
 export interface NpcDefinition {
   name: string;
   dialogue: string;
+  chatGreeting: string;
+  chatFallback: string;
   cost: number;
   texture: string;
   idleAnimation: string;
@@ -37,6 +39,9 @@ export const NPC_DEFINITIONS: Readonly<
     name: 'Soldier',
     dialogue:
       'He sobrevivido a tres incursiones. Paga y te cubro la espalda.',
+    chatGreeting: 'A tu espalda. ¿Qué se te ofrece?',
+    chatFallback:
+      'La niebla me impide oírte bien... pero sigo contigo, no te preocupes.',
     cost: 5,
     texture: 'npc-soldier',
     idleAnimation: 'npc-soldier-idle',
@@ -49,6 +54,9 @@ export const NPC_DEFINITIONS: Readonly<
     name: 'Friendly Slime',
     dialogue:
       '¡Blub! No soy como los otros slimes. Págame y te sigo a donde vayas.',
+    chatGreeting: '¡Blub! ¿De qué hablamos hoy?',
+    chatFallback:
+      '¡Blub! Mi voz se perdió entre los ecos... pero no me voy a ninguna parte.',
     cost: 5,
     texture: 'npc-friendly-slime',
     idleAnimation: 'npc-friendly-slime-idle',

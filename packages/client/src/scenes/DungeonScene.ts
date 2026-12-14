@@ -53,6 +53,11 @@ import {
   PLAYER_ATTACK_HIT_DELAY_MS,
   PLAYER_ATTACK_RANGE,
 } from '../combat';
+import {
+  requestCompanionReply,
+  type CompanionChatMessage,
+} from '../companionChat';
+import { CompanionChatOverlay } from '../companionChatOverlay';
 import { createMinimapSnapshot } from '../minimap';
 import {
   npcDefinition,
@@ -137,6 +142,29 @@ const CHEAT_SEQUENCE = [
   'KeyA',
 ] as const;
 
+const GAME_CAPTURE_KEYS = [
+  Phaser.Input.Keyboard.KeyCodes.UP,
+  Phaser.Input.Keyboard.KeyCodes.DOWN,
+  Phaser.Input.Keyboard.KeyCodes.LEFT,
+  Phaser.Input.Keyboard.KeyCodes.RIGHT,
+  Phaser.Input.Keyboard.KeyCodes.SPACE,
+  Phaser.Input.Keyboard.KeyCodes.J,
+];
+
+const CHAT_RELEASE_KEYS = [
+  ...GAME_CAPTURE_KEYS,
+  Phaser.Input.Keyboard.KeyCodes.W,
+  Phaser.Input.Keyboard.KeyCodes.A,
+  Phaser.Input.Keyboard.KeyCodes.S,
+  Phaser.Input.Keyboard.KeyCodes.D,
+  Phaser.Input.Keyboard.KeyCodes.R,
+  Phaser.Input.Keyboard.KeyCodes.SHIFT,
+  Phaser.Input.Keyboard.KeyCodes.K,
+  Phaser.Input.Keyboard.KeyCodes.E,
+  Phaser.Input.Keyboard.KeyCodes.ESC,
+  Phaser.Input.Keyboard.KeyCodes.N,
+];
+
 type Facing = 'down' | 'up' | 'side';
 
 interface MovementKeys {
@@ -204,6 +232,8 @@ export class DungeonScene extends Phaser.Scene {
   private minimapRevision = 0;
   private cheatsEnabled = false;
   private cheatBuffer: string[] = [];
+  private companionChatOverlay?: CompanionChatOverlay;
+  private activeCompanionKind?: FriendlyNpcKind;
   private currentMusicKey?: string;
 
   constructor() {
@@ -221,6 +251,7 @@ export class DungeonScene extends Phaser.Scene {
     this.playerHitUntil = 0;
     this.minimapRevision = 0;
     this.cheatBuffer = [];
+    this.activeCompanionKind = undefined;
     this.currentMusicKey = undefined;
     this.doorCooldownUntil = 0;
     this.facing = 'down';
@@ -276,40 +307,49 @@ export class DungeonScene extends Phaser.Scene {
     this.enterRoom(startRoom.id, this.getPlayerSpawn(startRoom));
 
     this.cursors = this.input.keyboard!.createCursorKeys();
-    this.wasd = this.input.keyboard!.addKeys({
-      up: Phaser.Input.Keyboard.KeyCodes.W,
-      down: Phaser.Input.Keyboard.KeyCodes.S,
-      left: Phaser.Input.Keyboard.KeyCodes.A,
-      right: Phaser.Input.Keyboard.KeyCodes.D,
-    }) as MovementKeys;
+    this.wasd = this.input.keyboard!.addKeys(
+      {
+        up: Phaser.Input.Keyboard.KeyCodes.W,
+        down: Phaser.Input.Keyboard.KeyCodes.S,
+        left: Phaser.Input.Keyboard.KeyCodes.A,
+        right: Phaser.Input.Keyboard.KeyCodes.D,
+      },
+      false,
+    ) as MovementKeys;
     this.attackKeySpace = this.input.keyboard!.addKey(
       Phaser.Input.Keyboard.KeyCodes.SPACE,
+      false,
     );
     this.attackKeyJ = this.input.keyboard!.addKey(
       Phaser.Input.Keyboard.KeyCodes.J,
+      false,
     );
     this.restartKey = this.input.keyboard!.addKey(
       Phaser.Input.Keyboard.KeyCodes.R,
+      false,
     );
     this.dodgeKeyShift = this.input.keyboard!.addKey(
       Phaser.Input.Keyboard.KeyCodes.SHIFT,
+      false,
     );
     this.dodgeKeyK = this.input.keyboard!.addKey(
       Phaser.Input.Keyboard.KeyCodes.K,
+      false,
     );
     this.interactKey = this.input.keyboard!.addKey(
       Phaser.Input.Keyboard.KeyCodes.E,
+      false,
     );
     this.escapeKey = this.input.keyboard!.addKey(
       Phaser.Input.Keyboard.KeyCodes.ESC,
+      false,
     );
     this.nextFloorKey = this.input.keyboard!.addKey(
       Phaser.Input.Keyboard.KeyCodes.N,
+      false,
     );
-    this.input.keyboard!.addCapture([
-      Phaser.Input.Keyboard.KeyCodes.SPACE,
-      Phaser.Input.Keyboard.KeyCodes.J,
-    ]);
+    this.input.keyboard!.addCapture(GAME_CAPTURE_KEYS);
+    this.input.keyboard!.enabled = true;
     this.input.mouse?.disableContextMenu();
     this.input.on(
       Phaser.Input.Events.POINTER_DOWN,
@@ -317,6 +357,11 @@ export class DungeonScene extends Phaser.Scene {
       this,
     );
     this.input.keyboard!.on('keydown', this.handleCheatKey, this);
+    this.companionChatOverlay = new CompanionChatOverlay({
+      onSend: (message, history) =>
+        this.sendCompanionMessage(message, history),
+      onClose: () => this.closeCompanionChat(),
+    });
 
     this.scale.on(Phaser.Scale.Events.RESIZE, this.handleResize, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -327,6 +372,8 @@ export class DungeonScene extends Phaser.Scene {
         this,
       );
       this.input.keyboard?.off('keydown', this.handleCheatKey, this);
+      this.companionChatOverlay?.destroy();
+      this.companionChatOverlay = undefined;
       if (this.currentMusicKey) {
         this.sound.stopByKey(this.currentMusicKey);
       }
@@ -369,6 +416,10 @@ export class DungeonScene extends Phaser.Scene {
 
     if (this.activeNpc) {
       this.updateNpcDialog();
+      return;
+    }
+
+    if (this.activeCompanionKind) {
       return;
     }
 
@@ -492,13 +543,22 @@ export class DungeonScene extends Phaser.Scene {
   }
 
   private handlePointerDown(pointer: Phaser.Input.Pointer): void {
+    if (this.activeCompanionKind) {
+      return;
+    }
     if (pointer.leftButtonDown()) {
       this.tryAttack(pointer);
     }
   }
 
   private handleCheatKey(event: KeyboardEvent): void {
-    if (event.repeat) {
+    if (this.activeCompanionKind || event.repeat) {
+      return;
+    }
+    if (
+      event.target instanceof HTMLInputElement ||
+      event.target instanceof HTMLTextAreaElement
+    ) {
       return;
     }
 
@@ -537,7 +597,7 @@ export class DungeonScene extends Phaser.Scene {
   }
 
   private tryAttack(pointer?: Phaser.Input.Pointer): void {
-    if (!isPlayerAlive(this.playerStats)) {
+    if (this.activeCompanionKind || !isPlayerAlive(this.playerStats)) {
       return;
     }
 
@@ -845,9 +905,49 @@ export class DungeonScene extends Phaser.Scene {
       }
     }
 
+    if (!nearestChest && hint === '') {
+      const companion = this.findNearestCompanion();
+      if (companion) {
+        if (Phaser.Input.Keyboard.JustDown(this.interactKey)) {
+          this.openCompanionChat(companion);
+          return;
+        }
+        const body = this.player.body as Phaser.Physics.Arcade.Body | null;
+        if (!body || body.velocity.lengthSq() === 0) {
+          const kind =
+            (companion.getData('npcKind') as FriendlyNpcKind | undefined) ??
+            'soldier';
+          hint = `E · Hablar con ${npcDefinition(kind).name}`;
+        }
+      }
+    }
+
     if (this.registry.get('hint') !== hint) {
       this.registry.set('hint', hint);
     }
+  }
+
+  private findNearestCompanion():
+    | Phaser.Physics.Arcade.Sprite
+    | undefined {
+    let nearest: Phaser.Physics.Arcade.Sprite | undefined;
+    let nearestDistance = NPC_INTERACT_RANGE;
+    for (const child of this.companions.getChildren()) {
+      const companion = child as Phaser.Physics.Arcade.Sprite;
+      if (!companion.active) {
+        continue;
+      }
+      const distance = Math.hypot(
+        companion.x - this.player.x,
+        companion.y - (this.player.y - 4),
+      );
+      if (distance > nearestDistance) {
+        continue;
+      }
+      nearestDistance = distance;
+      nearest = companion;
+    }
+    return nearest;
   }
 
   private findNearestNpc(): ActiveNpc | undefined {
@@ -952,6 +1052,73 @@ export class DungeonScene extends Phaser.Scene {
   private closeNpcDialog(): void {
     this.activeNpc = undefined;
     this.registry.set('npcDialog', null);
+  }
+
+  private openCompanionChat(
+    companion: Phaser.Physics.Arcade.Sprite,
+  ): void {
+    if (!this.companionChatOverlay) {
+      return;
+    }
+    const kind =
+      (companion.getData('npcKind') as FriendlyNpcKind | undefined) ??
+      'soldier';
+    const definition = npcDefinition(kind);
+    this.activeCompanionKind = kind;
+    this.player.setVelocity(0, 0);
+    this.player.anims.play(`player-idle-${this.facing}`, true);
+    this.attackUntil = 0;
+    this.attackCooldownUntil = 0;
+    this.dodgeUntil = 0;
+    this.playerKnockUntil = 0;
+    this.setCompanionsIdle();
+    this.registry.set('npcDialog', null);
+    this.registry.set('hint', '');
+    this.input.keyboard!.removeCapture(CHAT_RELEASE_KEYS);
+    this.input.keyboard!.enabled = false;
+    this.physics.pause();
+    this.companionChatOverlay.show(
+      definition.name,
+      definition.chatGreeting,
+      definition.chatFallback,
+    );
+  }
+
+  private closeCompanionChat(): void {
+    if (!this.activeCompanionKind) {
+      return;
+    }
+    this.activeCompanionKind = undefined;
+    this.companionChatOverlay?.hide();
+    this.input.keyboard!.enabled = true;
+    this.input.keyboard!.addCapture(GAME_CAPTURE_KEYS);
+    this.input.keyboard!.resetKeys();
+    this.physics.resume();
+    this.player.setVelocity(0, 0);
+    this.setCompanionsIdle();
+  }
+
+  private sendCompanionMessage(
+    message: string,
+    history: CompanionChatMessage[],
+  ): Promise<string> {
+    const kind = this.activeCompanionKind;
+    if (!kind) {
+      return Promise.reject(new Error('No hay compañero activo'));
+    }
+    const stats = this.playerStats;
+    const coins = (this.registry.get('coins') as number | undefined) ?? 0;
+    return requestCompanionReply({
+      kind,
+      message,
+      history,
+      context: {
+        floor: this.floor.floor,
+        hp: stats.hp,
+        maxHp: stats.maxHp,
+        coins,
+      },
+    });
   }
 
   private setCompanionsIdle(): void {

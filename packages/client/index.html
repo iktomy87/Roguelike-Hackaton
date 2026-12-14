@@ -25,10 +25,188 @@
         display: block;
         image-rendering: pixelated;
       }
+
+      .companion-chat {
+        position: fixed;
+        inset: 0;
+        z-index: 1000;
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        padding: 24px;
+        background: rgba(0, 0, 0, 0.35);
+        font-family: monospace;
+      }
+
+      .companion-chat[hidden] {
+        display: none;
+      }
+
+      .companion-chat__panel {
+        width: min(720px, 100%);
+        max-height: min(72vh, 540px);
+        display: flex;
+        flex-direction: column;
+        box-sizing: border-box;
+        padding: 14px;
+        background: rgba(11, 11, 18, 0.97);
+        border: 3px solid #6fa8ff;
+        border-radius: 8px;
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.65);
+        color: #f4e9ff;
+      }
+
+      .companion-chat__header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 10px;
+      }
+
+      #companion-chat-name {
+        color: #8fc1ff;
+        font-size: 18px;
+        font-weight: bold;
+      }
+
+      .companion-chat__close,
+      .companion-chat__form button {
+        padding: 7px 10px;
+        background: #141a29;
+        border: 1px solid #4a5f8a;
+        border-radius: 5px;
+        color: #cbd8ff;
+        font-family: monospace;
+        font-size: 12px;
+        cursor: pointer;
+      }
+
+      .companion-chat__close:hover,
+      .companion-chat__form button:hover {
+        border-color: #6fa8ff;
+        color: #ffffff;
+      }
+
+      .companion-chat__messages {
+        flex: 1;
+        min-height: 140px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        overflow-y: auto;
+        padding: 10px;
+        background: #07070b;
+        border: 1px solid #2b3350;
+        border-radius: 6px;
+      }
+
+      .companion-chat__message {
+        max-width: 86%;
+        padding: 8px 10px;
+        border-radius: 8px;
+        font-size: 14px;
+        line-height: 1.35;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+
+      .companion-chat__message--assistant {
+        align-self: flex-start;
+        background: #1b2436;
+        border-left: 3px solid #6fa8ff;
+      }
+
+      .companion-chat__message--user {
+        align-self: flex-end;
+        background: #223d2a;
+        border-right: 3px solid #9be7a0;
+      }
+
+      .companion-chat__form {
+        display: flex;
+        gap: 8px;
+        margin-top: 10px;
+      }
+
+      .companion-chat__form input {
+        flex: 1;
+        min-width: 0;
+        padding: 10px;
+        background: #07070b;
+        border: 1px solid #34405f;
+        border-radius: 5px;
+        color: #f4e9ff;
+        font-family: monospace;
+        font-size: 15px;
+        outline: none;
+      }
+
+      .companion-chat__form input:focus {
+        border-color: #6fa8ff;
+      }
+
+      .companion-chat__form button {
+        background: #233a5c;
+        color: #eaf2ff;
+      }
+
+      .companion-chat__form button:disabled,
+      .companion-chat__form input:disabled {
+        opacity: 0.55;
+        cursor: wait;
+      }
+
+      .companion-chat__status {
+        min-height: 18px;
+        margin-top: 6px;
+        color: #ffb3b3;
+        font-size: 12px;
+      }
+
+      @media (max-width: 600px) {
+        .companion-chat {
+          padding: 10px;
+        }
+
+        .companion-chat__panel {
+          max-height: 82vh;
+          padding: 10px;
+        }
+      }
     </style>
   </head>
   <body>
     <div id="app"></div>
+    <div
+      id="companion-chat"
+      class="companion-chat"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="companion-chat-name"
+      hidden
+    >
+      <div class="companion-chat__panel">
+        <div class="companion-chat__header">
+          <span id="companion-chat-name"></span>
+          <button id="companion-chat-close" class="companion-chat__close" type="button">
+            Cerrar · Esc
+          </button>
+        </div>
+        <div id="companion-chat-messages" class="companion-chat__messages"></div>
+        <form id="companion-chat-form" class="companion-chat__form">
+          <input
+            id="companion-chat-input"
+            type="text"
+            maxlength="400"
+            autocomplete="off"
+            placeholder="Escribe lo que quieres decir..."
+          />
+          <button id="companion-chat-send" type="submit">Enviar</button>
+        </form>
+        <div id="companion-chat-status" class="companion-chat__status" aria-live="polite"></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

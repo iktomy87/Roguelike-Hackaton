@@ -1,0 +1,45 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Proxy seguro para el chat de compañeros con Groq
+
+Parameters:
+  GroqApiKey:
+    Type: String
+    NoEcho: true
+    Description: API key de Groq. No se guarda en el repositorio.
+  GroqModel:
+    Type: String
+    Default: openai/gpt-oss-20b
+    Description: Modelo de Groq (openai/gpt-oss-20b rápido o openai/gpt-oss-120b).
+  AllowedOrigin:
+    Type: String
+    Default: '*'
+    Description: Origen permitido por CORS. En producción usa el dominio de Amplify.
+
+Resources:
+  CompanionChatFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../../packages/server/dist
+      Handler: lambda.handler
+      Runtime: nodejs22.x
+      MemorySize: 256
+      Timeout: 25
+      Environment:
+        Variables:
+          GROQ_API_KEY: !Ref GroqApiKey
+          GROQ_MODEL: !Ref GroqModel
+          ALLOWED_ORIGIN: !Ref AllowedOrigin
+      FunctionUrlConfig:
+        AuthType: NONE
+      Policies:
+        - AWSLambdaBasicExecutionRole
+
+Outputs:
+  CompanionChatUrl:
+    Description: URL que debe usarse en VITE_COMPANION_CHAT_ENDPOINT
+    Value: !GetAtt CompanionChatFunctionUrl.FunctionUrl
+
+  CompanionChatFunctionName:
+    Description: Nombre de la función Lambda desplegada
+    Value: !Ref CompanionChatFunction
