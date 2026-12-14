@@ -96,6 +96,8 @@ export interface DecorateOptions {
   playerStart?: TileCoord;
 }
 
+export type FriendlyNpcKind = 'soldier' | 'friendly-slime';
+
 export type SpawnKind =
   | 'player'
   | 'enemy'
@@ -109,6 +111,7 @@ export interface DecorSpawn {
   kind: SpawnKind;
   x: number;
   y: number;
+  npcKind?: FriendlyNpcKind;
 }
 
 export type DecorLayer = 'structure' | 'prop' | 'light' | 'focal';

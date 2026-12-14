@@ -22,6 +22,8 @@ import {
   markRoomVisited,
   openChest,
   useExit,
+  type DecorSpawn,
+  type FriendlyNpcKind,
   type RunState,
   type SeededRandom,
   getFloorDoorAt,
@@ -38,6 +40,13 @@ import {
   type TileCoord,
 } from '@roguelike/engine';
 import {
+  MUSIC_BOSS_KEY,
+  MUSIC_BOSS_VOLUME,
+  MUSIC_COMMON_KEY,
+  MUSIC_COMMON_VOLUME,
+  SFX,
+} from '../audio';
+import {
   PLAYER_ATTACK_ARC_DOT,
   PLAYER_ATTACK_COOLDOWN_MS,
   PLAYER_ATTACK_DURATION_MS,
@@ -45,6 +54,10 @@ import {
   PLAYER_ATTACK_RANGE,
 } from '../combat';
 import { createMinimapSnapshot } from '../minimap';
+import {
+  npcDefinition,
+  type HiredCompanion,
+} from '../npcs';
 import { DUNGEON_TEXTURE, TILE_SIZE, VOID_COLOR } from '../textures';
 
 const DEFAULT_SEED = 'demo';
@@ -106,6 +119,23 @@ const ENEMY_DETECTION_RANGE = TILE_SIZE * 4;
 const ENEMY_IDLE_RADIUS = TILE_SIZE * 1.5;
 const ENEMY_IDLE_STUCK_MS = 350;
 const ENEMY_IDLE_CIRCLE_PERIOD_SECONDS = 12;
+const NPC_INTERACT_RANGE = TILE_SIZE * 1.8;
+const COMPANION_SPEED = 112;
+const COMPANION_FOLLOW_DISTANCE = 22;
+const COMPANION_SPACING = 22;
+const COMPANION_STOP_DISTANCE = 4;
+const COMPANION_PATH_REFRESH_MS = 300;
+const COMPANION_TELEPORT_DISTANCE = TILE_SIZE * 9;
+const COMPANION_STEER = 0.35;
+const CHEAT_COIN_REWARD = 100;
+const CHEAT_SEQUENCE = [
+  'ArrowUp',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowDown',
+  'KeyB',
+  'KeyA',
+] as const;
 
 type Facing = 'down' | 'up' | 'side';
 
@@ -116,12 +146,31 @@ interface MovementKeys {
   right: Phaser.Input.Keyboard.Key;
 }
 
+interface CarryState {
+  stats: PlayerStats;
+  coins: number;
+  companions?: HiredCompanion[];
+  cheats?: boolean;
+}
+
+interface ActiveNpc {
+  key: string;
+  sprite: Phaser.GameObjects.Sprite;
+  kind: FriendlyNpcKind;
+}
+
 export class DungeonScene extends Phaser.Scene {
   private player!: Phaser.Physics.Arcade.Sprite;
   private walls!: Phaser.Physics.Arcade.StaticGroup;
   private enemies!: Phaser.Physics.Arcade.Group;
   private coins!: Phaser.Physics.Arcade.Group;
   private foods!: Phaser.Physics.Arcade.Group;
+  private companions!: Phaser.Physics.Arcade.Group;
+  private npcsGroup!: Phaser.Physics.Arcade.Group;
+  private npcs = new Map<string, Phaser.Physics.Arcade.Sprite>();
+  private hiredCompanions = new Map<string, HiredCompanion>();
+  private activeNpc?: ActiveNpc;
+  private escapeKey!: Phaser.Input.Keyboard.Key;
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
   private wasd!: MovementKeys;
   private attackKeySpace!: Phaser.Input.Keyboard.Key;
@@ -153,6 +202,9 @@ export class DungeonScene extends Phaser.Scene {
   private playerHitUntil = 0;
   private playerDead = false;
   private minimapRevision = 0;
+  private cheatsEnabled = false;
+  private cheatBuffer: string[] = [];
+  private currentMusicKey?: string;
 
   constructor() {
     super('Dungeon');
@@ -168,6 +220,8 @@ export class DungeonScene extends Phaser.Scene {
     this.playerDead = false;
     this.playerHitUntil = 0;
     this.minimapRevision = 0;
+    this.cheatBuffer = [];
+    this.currentMusicKey = undefined;
     this.doorCooldownUntil = 0;
     this.facing = 'down';
     this.floor = generateFloor(seed, { floor: floorNumber });
@@ -180,13 +234,18 @@ export class DungeonScene extends Phaser.Scene {
     this.registry.set('hint', '');
     this.registry.set('toast', null);
     this.registry.set('minimap', null);
+    this.registry.set('npcDialog', null);
     this.chestSprites = new Map();
+    this.npcs = new Map();
+    this.activeNpc = undefined;
     this.exitPortal = undefined;
     this.cameras.main.setBackgroundColor(VOID_COLOR);
-    const carry = this.registry.get('carry') as
-      | { stats: PlayerStats; coins: number }
-      | undefined;
+    const carry = this.registry.get('carry') as CarryState | undefined;
+    this.hiredCompanions = new Map(
+      (carry?.companions ?? []).map((companion) => [companion.key, companion]),
+    );
     this.playerStats = carry ? { ...carry.stats } : createPlayerStats();
+    this.cheatsEnabled = carry?.cheats ?? false;
     this.registry.set('playerStats', this.playerStats);
     this.registry.set('coins', carry?.coins ?? 0);
     this.scene.launch('Hud');
@@ -195,12 +254,17 @@ export class DungeonScene extends Phaser.Scene {
     this.enemies = this.physics.add.group();
     this.coins = this.physics.add.group();
     this.foods = this.physics.add.group();
+    this.companions = this.physics.add.group();
+    this.npcsGroup = this.physics.add.group();
 
     this.createPlayer();
     this.physics.add.collider(this.player, this.walls);
     this.physics.add.collider(this.player, this.enemies);
+    this.physics.add.collider(this.player, this.npcsGroup);
     this.physics.add.collider(this.enemies, this.walls);
     this.physics.add.collider(this.enemies, this.enemies);
+    this.physics.add.collider(this.companions, this.walls);
+    this.physics.add.collider(this.companions, this.npcsGroup);
     this.physics.add.overlap(this.player, this.coins, (_player, coin) => {
       this.collectCoin(coin as Phaser.Physics.Arcade.Sprite);
     });
@@ -236,6 +300,9 @@ export class DungeonScene extends Phaser.Scene {
     this.interactKey = this.input.keyboard!.addKey(
       Phaser.Input.Keyboard.KeyCodes.E,
     );
+    this.escapeKey = this.input.keyboard!.addKey(
+      Phaser.Input.Keyboard.KeyCodes.ESC,
+    );
     this.nextFloorKey = this.input.keyboard!.addKey(
       Phaser.Input.Keyboard.KeyCodes.N,
     );
@@ -249,6 +316,7 @@ export class DungeonScene extends Phaser.Scene {
       this.handlePointerDown,
       this,
     );
+    this.input.keyboard!.on('keydown', this.handleCheatKey, this);
 
     this.scale.on(Phaser.Scale.Events.RESIZE, this.handleResize, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -258,6 +326,10 @@ export class DungeonScene extends Phaser.Scene {
         this.handlePointerDown,
         this,
       );
+      this.input.keyboard?.off('keydown', this.handleCheatKey, this);
+      if (this.currentMusicKey) {
+        this.sound.stopByKey(this.currentMusicKey);
+      }
     });
   }
 
@@ -280,7 +352,9 @@ export class DungeonScene extends Phaser.Scene {
         this.registry.set('carry', {
           stats: { ...this.playerStats },
           coins: (this.registry.get('coins') as number | undefined) ?? 0,
-        });
+          companions: [...this.hiredCompanions.values()],
+          cheats: this.cheatsEnabled,
+        } satisfies CarryState);
         this.registry.set('floorNumber', this.floor.floor + 1);
         this.scene.stop('Hud');
         this.scene.restart();
@@ -290,6 +364,11 @@ export class DungeonScene extends Phaser.Scene {
         this.scene.stop('Hud');
         this.scene.restart();
       }
+      return;
+    }
+
+    if (this.activeNpc) {
+      this.updateNpcDialog();
       return;
     }
 
@@ -360,6 +439,7 @@ export class DungeonScene extends Phaser.Scene {
     );
 
     this.updateEnemies(delta);
+    this.updateCompanions(delta);
 
     if (!isPlayerAlive(this.playerStats)) {
       this.handlePlayerDeath();
@@ -417,6 +497,45 @@ export class DungeonScene extends Phaser.Scene {
     }
   }
 
+  private handleCheatKey(event: KeyboardEvent): void {
+    if (event.repeat) {
+      return;
+    }
+
+    const code =
+      event.code === 'KeyW'
+        ? 'ArrowUp'
+        : event.code === 'KeyS'
+          ? 'ArrowDown'
+          : event.code;
+    this.cheatBuffer.push(code);
+    if (this.cheatBuffer.length > CHEAT_SEQUENCE.length) {
+      this.cheatBuffer.shift();
+    }
+    if (this.cheatBuffer.length !== CHEAT_SEQUENCE.length) {
+      return;
+    }
+
+    for (let index = 0; index < CHEAT_SEQUENCE.length; index++) {
+      if (this.cheatBuffer[index] !== CHEAT_SEQUENCE[index]) {
+        return;
+      }
+    }
+
+    this.cheatBuffer = [];
+    this.activateCheat();
+  }
+
+  private activateCheat(): void {
+    this.cheatsEnabled = true;
+    const coins = (this.registry.get('coins') as number | undefined) ?? 0;
+    this.registry.set('coins', coins + CHEAT_COIN_REWARD);
+    this.playSfx(SFX.itemEquip);
+    this.showToast(
+      `TRUCO ACTIVADO · invulnerable · +${CHEAT_COIN_REWARD} monedas · un golpe`,
+    );
+  }
+
   private tryAttack(pointer?: Phaser.Input.Pointer): void {
     if (!isPlayerAlive(this.playerStats)) {
       return;
@@ -452,6 +571,7 @@ export class DungeonScene extends Phaser.Scene {
     this.attackCooldownUntil = this.time.now + PLAYER_ATTACK_COOLDOWN_MS;
     this.attackUntil = this.time.now + PLAYER_ATTACK_DURATION_MS;
     this.player.anims.play(`player-attack-${this.facing}`, true);
+    this.playSfx(SFX.swipe);
     this.time.delayedCall(PLAYER_ATTACK_HIT_DELAY_MS, () => {
       this.resolveSwordHit();
     });
@@ -487,6 +607,12 @@ export class DungeonScene extends Phaser.Scene {
       }
 
       const kind = enemy.getData('enemyKind') as EnemyKind;
+      if (this.cheatsEnabled) {
+        const hp = (enemy.getData('hp') as number | undefined) ?? 1;
+        this.damageEnemy(enemy, kind, Math.max(1, hp), true);
+        continue;
+      }
+
       const roll = rollAttackDamage(this.playerStats, () => this.combatRng.next());
       this.damageEnemy(enemy, kind, roll.damage, roll.critical);
     }
@@ -612,6 +738,10 @@ export class DungeonScene extends Phaser.Scene {
     const body = enemy.body as Phaser.Physics.Arcade.Body;
     body.enable = false;
 
+    if (kind === 'skeleton') {
+      this.playSfx(SFX.skeletonDeath);
+    }
+
     if (this.combatRng.next() < COIN_DROP_CHANCE) {
       this.spawnCoin(enemy.x, enemy.y);
     }
@@ -659,6 +789,18 @@ export class DungeonScene extends Phaser.Scene {
     let hint = '';
     const px = this.player.x;
     const py = this.player.y - 4;
+
+    const nearbyNpc = this.findNearestNpc();
+    if (nearbyNpc) {
+      const definition = npcDefinition(nearbyNpc.kind);
+      hint = `E · Hablar con ${definition.name}`;
+      if (Phaser.Input.Keyboard.JustDown(this.interactKey)) {
+        this.openNpcDialog(nearbyNpc);
+        hint = '';
+      }
+      this.registry.set('hint', hint);
+      return;
+    }
 
     let nearestChest: { key: string; tile: TileCoord } | undefined;
     let nearestDistance = CHEST_INTERACT_RANGE;
@@ -708,6 +850,121 @@ export class DungeonScene extends Phaser.Scene {
     }
   }
 
+  private findNearestNpc(): ActiveNpc | undefined {
+    let nearest: ActiveNpc | undefined;
+    let nearestDistance = NPC_INTERACT_RANGE;
+    for (const [key, sprite] of this.npcs) {
+      if (!sprite.active) {
+        continue;
+      }
+      const distance = Math.hypot(
+        sprite.x - this.player.x,
+        sprite.y - (this.player.y - 4),
+      );
+      if (distance > nearestDistance) {
+        continue;
+      }
+      nearestDistance = distance;
+      nearest = {
+        key,
+        sprite,
+        kind:
+          (sprite.getData('npcKind') as FriendlyNpcKind | undefined) ??
+          'soldier',
+      };
+    }
+    return nearest;
+  }
+
+  private openNpcDialog(npc: ActiveNpc): void {
+    this.activeNpc = npc;
+    this.player.setVelocity(0, 0);
+    this.player.anims.play(`player-idle-${this.facing}`, true);
+    this.setCompanionsIdle();
+    this.refreshNpcDialog();
+  }
+
+  private updateNpcDialog(): void {
+    const npc = this.activeNpc;
+    if (!npc) {
+      return;
+    }
+    const distance = Math.hypot(
+      npc.sprite.x - this.player.x,
+      npc.sprite.y - (this.player.y - 4),
+    );
+    if (!npc.sprite.active || distance > NPC_INTERACT_RANGE * 1.4) {
+      this.closeNpcDialog();
+      return;
+    }
+
+    this.player.setVelocity(0, 0);
+    this.player.anims.play(`player-idle-${this.facing}`, true);
+
+    if (Phaser.Input.Keyboard.JustDown(this.escapeKey)) {
+      this.closeNpcDialog();
+      return;
+    }
+    if (Phaser.Input.Keyboard.JustDown(this.interactKey)) {
+      this.hireActiveNpc();
+    }
+  }
+
+  private refreshNpcDialog(): void {
+    const npc = this.activeNpc;
+    if (!npc) {
+      return;
+    }
+    const definition = npcDefinition(npc.kind);
+    const coins = (this.registry.get('coins') as number | undefined) ?? 0;
+    this.registry.set('npcDialog', {
+      name: definition.name,
+      dialogue: definition.dialogue,
+      cost: definition.cost,
+      coins,
+      affordable: coins >= definition.cost,
+    });
+  }
+
+  private hireActiveNpc(): void {
+    const npc = this.activeNpc;
+    if (!npc) {
+      return;
+    }
+    const definition = npcDefinition(npc.kind);
+    const coins = (this.registry.get('coins') as number | undefined) ?? 0;
+    if (coins < definition.cost) {
+      this.showToast(`Faltan ${definition.cost - coins} monedas`);
+      this.refreshNpcDialog();
+      return;
+    }
+
+    this.registry.set('coins', coins - definition.cost);
+    this.hiredCompanions.set(npc.key, { key: npc.key, kind: npc.kind });
+    npc.sprite.destroy();
+    this.npcs.delete(npc.key);
+    this.closeNpcDialog();
+    this.spawnHiredCompanions();
+    this.playSfx(SFX.itemEquip);
+    this.showToast(`${definition.name} se une a ti`);
+  }
+
+  private closeNpcDialog(): void {
+    this.activeNpc = undefined;
+    this.registry.set('npcDialog', null);
+  }
+
+  private setCompanionsIdle(): void {
+    for (const child of this.companions.getChildren()) {
+      const companion = child as Phaser.Physics.Arcade.Sprite;
+      companion.setVelocity(0, 0);
+      const kind =
+        (companion.getData('npcKind') as FriendlyNpcKind | undefined) ??
+        'soldier';
+      companion.anims.play(npcDefinition(kind).idleAnimation, true);
+    }
+  }
+
   private openChestAt(tile: TileCoord): void {
     const loot = openChest(this.run, this.currentRoom.id, tile);
     if (!loot) {
@@ -727,6 +984,7 @@ export class DungeonScene extends Phaser.Scene {
     if (loot.attackBonus > 0) {
       this.playerStats.attackDamage += loot.attackBonus;
       parts.push(`+${loot.attackBonus} ataque`);
+      this.playSfx(SFX.itemEquip);
     }
     this.registry.set('playerStats', this.playerStats);
     this.showToast(`Cofre: ${parts.join(' · ')}`);
@@ -762,6 +1020,7 @@ export class DungeonScene extends Phaser.Scene {
     const coins =
       (this.registry.get('coins') as number | undefined) ?? 0;
     this.registry.set('coins', coins + 1);
+    this.playSfx(SFX.coin);
 
     coin.anims.play('gold-collect', true);
     coin.once(Phaser.Animations.Events.ANIMATION_COMPLETE, () => {
@@ -817,6 +1076,7 @@ export class DungeonScene extends Phaser.Scene {
     const healed = healPlayer(this.playerStats, healAmount);
     if (healed > 0) {
       this.registry.set('playerStats', this.playerStats);
+      this.playSfx(SFX.heartCollect);
     }
 
     this.tweens.add({
@@ -853,8 +1113,10 @@ export class DungeonScene extends Phaser.Scene {
     markRoomVisited(this.run, roomId);
     this.buildRoom(this.currentRoom);
     this.updateRoomInfo();
+    this.updateMusic();
     this.placePlayer(spawn);
     this.configureCamera(this.currentRoom);
+    this.spawnHiredCompanions();
   }
 
   private updateRoomInfo(): void {
@@ -876,6 +1138,26 @@ export class DungeonScene extends Phaser.Scene {
     );
   }
 
+  private updateMusic(): void {
+    const key =
+      this.currentRoom.role === 'boss' ? MUSIC_BOSS_KEY : MUSIC_COMMON_KEY;
+    if (this.currentMusicKey === key) {
+      return;
+    }
+    if (this.currentMusicKey) {
+      this.sound.stopByKey(this.currentMusicKey);
+    }
+    this.currentMusicKey = key;
+    this.sound.play(key, {
+      loop: true,
+      volume: key === MUSIC_BOSS_KEY ? MUSIC_BOSS_VOLUME : MUSIC_COMMON_VOLUME,
+    });
+  }
+
+  private playSfx(effect: { key: string; volume: number }): void {
+    this.sound.play(effect.key, { volume: effect.volume });
+  }
+
   private showToast(text: string): void {
     this.registry.set('toast', { text, until: Date.now() + TOAST_MS });
   }
@@ -884,6 +1166,9 @@ export class DungeonScene extends Phaser.Scene {
     this.chestSprites.clear();
     this.exitPortal = undefined;
     this.bossTile = undefined;
+    this.closeNpcDialog();
+    this.npcs.clear();
+    this.npcsGroup.clear(true, true);
     for (const tween of this.roomTweens) {
       tween.remove();
     }
@@ -896,6 +1181,7 @@ export class DungeonScene extends Phaser.Scene {
     this.enemies.clear(true, true);
     this.coins.clear(true, true);
     this.foods.clear(true, true);
+    this.companions.clear(true, true);
   }
 
   private buildRoom(room: FloorRoom): void {
@@ -970,13 +1256,44 @@ export class DungeonScene extends Phaser.Scene {
         }
         this.exitPortal = portal;
       } else if (spawn.kind === 'npc') {
-        this.addRoomImage(centerX, centerY, 'npc', 5);
+        this.spawnRoomNpc(spawn);
       } else if (spawn.kind === 'shop') {
         this.addRoomImage(centerX, centerY, 'shop', 5);
       }
     }
 
     this.spawnEnemies(room);
+  }
+
+  private spawnRoomNpc(spawn: DecorSpawn): void {
+    const key = this.npcKey(spawn);
+    if (this.hiredCompanions.has(key)) {
+      return;
+    }
+    const kind = spawn.npcKind ?? 'soldier';
+    const definition = npcDefinition(kind);
+    const npc = this.npcsGroup.create(
+      spawn.x * TILE_SIZE + TILE_SIZE / 2,
+      spawn.y * TILE_SIZE + TILE_SIZE / 2 + 2,
+      definition.texture,
+    ) as Phaser.Physics.Arcade.Sprite;
+    npc.setOrigin(0.5, definition.originY);
+    npc.setScale(definition.scale);
+    npc.setDepth(5);
+
+    const body = npc.body as Phaser.Physics.Arcade.Body;
+    body.setSize(definition.body.width, definition.body.height);
+    body.setOffset(definition.body.offsetX, definition.body.offsetY);
+    body.setAllowGravity(false);
+    body.setImmovable(true);
+
+    npc.setData('npcKind', kind);
+    npc.play(definition.idleAnimation);
+    this.npcs.set(key, npc);
+  }
+
+  private npcKey(spawn: DecorSpawn): string {
+    return `${this.floor.floor}:${this.currentRoom.id}:${spawn.x},${spawn.y}`;
   }
 
   private addTileImage(
@@ -1070,6 +1387,229 @@ export class DungeonScene extends Phaser.Scene {
     if (room.role === 'boss' && this.bossTile && !progress.bossDefeated) {
       this.spawnBoss(this.bossTile);
     }
+  }
+
+  private spawnHiredCompanions(): void {
+    this.companions.clear(true, true);
+    const hired = [...this.hiredCompanions.values()];
+    hired.forEach((companion, index) => {
+      this.spawnCompanion(companion, index);
+    });
+  }
+
+  private spawnCompanion(state: HiredCompanion, index: number): void {
+    const definition = npcDefinition(state.kind);
+    const point = this.companionPoint(index);
+    const companion = this.companions.create(
+      point.x,
+      point.y,
+      definition.texture,
+    ) as Phaser.Physics.Arcade.Sprite;
+
+    companion.setOrigin(0.5, definition.originY);
+    companion.setScale(definition.scale);
+    companion.setDepth(9);
+    companion.setCollideWorldBounds(true);
+    companion.setData('npcKind', state.kind);
+    companion.setData('companionKey', state.key);
+    companion.setData('path', null);
+    companion.setData('pathRefreshAt', 0);
+
+    const body = companion.body as Phaser.Physics.Arcade.Body;
+    body.setSize(10, 6);
+    body.setOffset(43, 51);
+    body.setAllowGravity(false);
+    body.setCollideWorldBounds(true);
+
+    companion.play(definition.idleAnimation);
+  }
+
+  private getBehindVector(): Phaser.Math.Vector2 {
+    if (this.facing === 'up') {
+      return new Phaser.Math.Vector2(0, 1);
+    }
+    if (this.facing === 'down') {
+      return new Phaser.Math.Vector2(0, -1);
+    }
+    return new Phaser.Math.Vector2(this.player.flipX ? 1 : -1, 0);
+  }
+
+  private companionPoint(index: number): { x: number; y: number } {
+    const behind = this.getBehindVector();
+    const distance = COMPANION_FOLLOW_DISTANCE + index * COMPANION_SPACING;
+    return this.freeCompanionPoint(
+      this.player.x + behind.x * distance,
+      this.player.y + behind.y * distance,
+    );
+  }
+
+  private freeCompanionPoint(x: number, y: number): { x: number; y: number } {
+    const tileX = Math.floor(x / TILE_SIZE);
+    const tileY = Math.floor(y / TILE_SIZE);
+    if (!this.isBlockedTile(tileX, tileY)) {
+      return { x, y };
+    }
+
+    const playerTileX = Math.floor(this.player.x / TILE_SIZE);
+    const playerTileY = Math.floor(this.player.y / TILE_SIZE);
+    for (let radius = 1; radius <= 4; radius++) {
+      for (let dy = -radius; dy <= radius; dy++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) {
+            continue;
+          }
+          const nx = tileX + dx;
+          const ny = tileY + dy;
+          if (nx === playerTileX && ny === playerTileY) {
+            continue;
+          }
+          if (!this.isBlockedTile(nx, ny)) {
+            return {
+              x: nx * TILE_SIZE + TILE_SIZE / 2,
+              y: ny * TILE_SIZE + TILE_SIZE / 2 + 2,
+            };
+          }
+        }
+      }
+    }
+    return { x: this.player.x, y: this.player.y };
+  }
+
+  private hasClearLine(
+    fromX: number,
+    fromY: number,
+    toX: number,
+    toY: number,
+  ): boolean {
+    const dx = toX - fromX;
+    const dy = toY - fromY;
+    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (TILE_SIZE / 2)));
+    for (let i = 1; i <= steps; i++) {
+      const x = fromX + (dx * i) / steps;
+      const y = fromY + (dy * i) / steps;
+      if (this.isBlockedTile(Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private updateCompanions(delta: number): void {
+    const now = this.time.now;
+    const children = this.companions.getChildren() as Phaser.Physics.Arcade.Sprite[];
+    const steer = 1 - Math.pow(1 - COMPANION_STEER, delta / 16.67);
+
+    children.forEach((companion, index) => {
+      if (!companion.active) {
+        return;
+      }
+      const kind =
+        (companion.getData('npcKind') as FriendlyNpcKind | undefined) ??
+        'soldier';
+      const definition = npcDefinition(kind);
+      const point = this.companionPoint(index);
+      const toPlayer = Math.hypot(
+        this.player.x - companion.x,
+        this.player.y - companion.y,
+      );
+      if (toPlayer > COMPANION_TELEPORT_DISTANCE) {
+        companion.setPosition(point.x, point.y);
+        companion.setVelocity(0, 0);
+        companion.anims.play(definition.idleAnimation, true);
+        return;
+      }
+
+      const toTarget = Math.hypot(point.x - companion.x, point.y - companion.y);
+      if (toTarget <= COMPANION_STOP_DISTANCE) {
+        companion.setVelocity(0, 0);
+        companion.anims.play(definition.idleAnimation, true);
+        return;
+      }
+
+      let direction: { x: number; y: number } | undefined;
+      if (this.hasClearLine(companion.x, companion.y, point.x, point.y)) {
+        direction = directionBetween(companion, point);
+        companion.setData('path', null);
+      } else {
+        let path = companion.getData('path') as TileCoord[] | null | undefined;
+        if (
+          !path ||
+          path.length === 0 ||
+          now >=
+            ((companion.getData('pathRefreshAt') as number | undefined) ?? 0)
+        ) {
+          path = findPath(
+            this.currentRoom.decorated.grid.width,
+            this.currentRoom.decorated.grid.height,
+            (x, y) => this.isBlockedTile(x, y),
+            {
+              x: Math.floor(companion.x / TILE_SIZE),
+              y: Math.floor(companion.y / TILE_SIZE),
+            },
+            {
+              x: Math.floor(point.x / TILE_SIZE),
+              y: Math.floor(point.y / TILE_SIZE),
+            },
+            { maxNodes: 600 },
+          );
+          companion.setData('path', path);
+          companion.setData('pathRefreshAt', now + COMPANION_PATH_REFRESH_MS);
+        }
+
+        while (path && path.length > 0) {
+          const next = path[0]!;
+          const nextX = next.x * TILE_SIZE + TILE_SIZE / 2;
+          const nextY = next.y * TILE_SIZE + TILE_SIZE / 2;
+          if (
+            Math.hypot(nextX - companion.x, nextY - companion.y) <=
+            PATH_REACHED_PX
+          ) {
+            path.shift();
+            continue;
+          }
+          break;
+        }
+
+        const next = path?.[0];
+        direction = next
+          ? directionBetween(companion, {
+              x: next.x * TILE_SIZE + TILE_SIZE / 2,
+              y: next.y * TILE_SIZE + TILE_SIZE / 2,
+            })
+          : directionBetween(companion, point);
+      }
+
+      if (!direction || (direction.x === 0 && direction.y === 0)) {
+        companion.setVelocity(0, 0);
+        companion.anims.play(definition.idleAnimation, true);
+        return;
+      }
+
+      const body = companion.body as Phaser.Physics.Arcade.Body;
+      const vx = Phaser.Math.Linear(
+        body.velocity.x,
+        direction.x * COMPANION_SPEED,
+        steer,
+      );
+      const vy = Phaser.Math.Linear(
+        body.velocity.y,
+        direction.y * COMPANION_SPEED,
+        steer,
+      );
+      if (Math.hypot(vx, vy) < 4) {
+        companion.setVelocity(0, 0);
+        companion.anims.play(definition.idleAnimation, true);
+        return;
+      }
+
+      companion.setVelocity(vx, vy);
+      companion.anims.play(definition.walkAnimation, true);
+      if (Math.abs(direction.x) >= Math.abs(direction.y)) {
+        companion.setFlipX(direction.x < 0);
+      } else {
+        companion.setFlipX(false);
+      }
+    });
   }
 
   private spawnBoss(tile: TileCoord): void {
@@ -1462,6 +2002,10 @@ export class DungeonScene extends Phaser.Scene {
       return;
     }
 
+    if (this.cheatsEnabled) {
+      return;
+    }
+
     const now = this.time.now;
     if (now < this.playerHitUntil) {
       return;
@@ -1474,6 +2018,7 @@ export class DungeonScene extends Phaser.Scene {
 
     this.playerHitUntil = now + PLAYER_HIT_INVULNERABILITY_MS;
     this.registry.set('playerStats', this.playerStats);
+    this.playSfx(SFX.hurt);
     this.player.setTint(0xff6666);
     this.spawnDamageText(this.player.x, this.player.y - 14, `-${damage}`, '#ff6b6b', true);
     this.cameras.main.shake(90, 0.0025);
@@ -1498,6 +2043,8 @@ export class DungeonScene extends Phaser.Scene {
     }
 
     this.playerDead = true;
+    this.closeNpcDialog();
+    this.playSfx(SFX.lose);
     this.player.setVelocity(0, 0);
     this.player.clearTint();
     this.player.anims.play('player-death', true);

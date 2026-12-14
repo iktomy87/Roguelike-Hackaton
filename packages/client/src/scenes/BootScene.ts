@@ -10,11 +10,29 @@ import dungeonTilesUrl from '../../../../sprites/tileset/16x16/FD_Dungeon_Free.p
 import goldSpinUrl from '../../../../sprites/objects/Gold/gold_spin.png';
 import goldCollectUrl from '../../../../sprites/objects/Gold/gold_collect.png';
 import meatUrl from '../../../../sprites/objects/items/meat.png';
+import soldierIdleUrl from '../../../../sprites/characters/Soldier/Human_Soldier_Sword_Shield_Idle-Sheet.png';
+import soldierWalkUrl from '../../../../sprites/characters/Soldier/Human_Soldier_Sword_Shield_Walk-Sheet.png';
+import friendlySlimeIdleUrl from '../../../../sprites/characters/Friendly_Slime/Monster_Slime_Idle-Sheet.png';
+import friendlySlimeWalkUrl from '../../../../sprites/characters/Friendly_Slime/Monster_Slime_Walk-Sheet.png';
 import heartEmptyUrl from '../../../../sprites/GUI/HUD Containers/Heart Red/empty.png';
 import heartFullUrl from '../../../../sprites/GUI/HUD Containers/Heart Red/full.png';
 import heartHalfUrl from '../../../../sprites/GUI/HUD Containers/Heart Red/half.png';
 import armorEmptyUrl from '../../../../sprites/GUI/HUD Containers/Armor Silver/empty.png';
 import armorFullUrl from '../../../../sprites/GUI/HUD Containers/Armor Silver/full.png';
+import scrubSlayerUrl from "../../../../sound/music/Scrub Slayer  - Cody O'Quinn - 01 Scrub Slayer .mp3";
+import hardWayUrl from "../../../../sound/music/We're Doing This The Hard Way - Cody O’Quinn.mp3";
+import coinSfxUrl from '../../../../sound/sfx/coin.wav';
+import crunchQuickSfxUrl from '../../../../sound/sfx/crunch_quick.wav';
+import heartCollectSfxUrl from '../../../../sound/sfx/heart_collect.wav';
+import hurtSfxUrl from '../../../../sound/sfx/hurt.wav';
+import itemEquipSfxUrl from '../../../../sound/sfx/item_equip.wav';
+import loseSfxUrl from '../../../../sound/sfx/lose.wav';
+import swipeSfxUrl from '../../../../sound/sfx/swipe.wav';
+import {
+  MUSIC_BOSS_KEY,
+  MUSIC_COMMON_KEY,
+  SFX,
+} from '../audio';
 import {
   PLAYER_ATTACK_FRAME_RATE,
   PLAYER_ATTACK_FRAMES,
@@ -24,6 +42,7 @@ import { createTileTextures, DUNGEON_TEXTURE, TILE_SIZE } from '../textures';
 const PLAYER_FRAME = 48;
 const SLIME_FRAME = 32;
 const SKELETON_FRAME = 32;
+const NPC_FRAME = 96;
 const GOLD_FRAME = 25;
 const GOLD_SPIN_FRAMES = 7;
 const GOLD_COLLECT_FRAMES = 6;
@@ -117,12 +136,38 @@ export class BootScene extends Phaser.Scene {
       });
     }
 
+    this.load.spritesheet('npc-soldier', soldierIdleUrl, {
+      frameWidth: NPC_FRAME,
+      frameHeight: NPC_FRAME,
+    });
+    this.load.spritesheet('npc-soldier-walk', soldierWalkUrl, {
+      frameWidth: NPC_FRAME,
+      frameHeight: NPC_FRAME,
+    });
+    this.load.spritesheet('npc-friendly-slime', friendlySlimeIdleUrl, {
+      frameWidth: NPC_FRAME,
+      frameHeight: NPC_FRAME,
+    });
+    this.load.spritesheet('npc-friendly-slime-walk', friendlySlimeWalkUrl, {
+      frameWidth: NPC_FRAME,
+      frameHeight: NPC_FRAME,
+    });
+
     this.load.image('food-meat', meatUrl);
     this.load.image('hud-heart-empty', heartEmptyUrl);
     this.load.image('hud-heart-half', heartHalfUrl);
     this.load.image('hud-heart-full', heartFullUrl);
     this.load.image('hud-armor-empty', armorEmptyUrl);
     this.load.image('hud-armor-full', armorFullUrl);
+    this.load.audio(MUSIC_COMMON_KEY, scrubSlayerUrl);
+    this.load.audio(MUSIC_BOSS_KEY, hardWayUrl);
+    this.load.audio(SFX.coin.key, coinSfxUrl);
+    this.load.audio(SFX.skeletonDeath.key, crunchQuickSfxUrl);
+    this.load.audio(SFX.heartCollect.key, heartCollectSfxUrl);
+    this.load.audio(SFX.hurt.key, hurtSfxUrl);
+    this.load.audio(SFX.itemEquip.key, itemEquipSfxUrl);
+    this.load.audio(SFX.lose.key, loseSfxUrl);
+    this.load.audio(SFX.swipe.key, swipeSfxUrl);
   }
 
   create(): void {
@@ -131,6 +176,7 @@ export class BootScene extends Phaser.Scene {
     createSlimeAnimations(this);
     createSkeletonAnimations(this);
     createGoldAnimations(this);
+    createNpcAnimations(this);
     this.scene.start('Dungeon');
   }
 }
@@ -249,5 +295,44 @@ function createGoldAnimations(scene: Phaser.Scene): void {
     }),
     frameRate: 12,
     repeat: 0,
+  });
+}
+
+function createNpcAnimations(scene: Phaser.Scene): void {
+  scene.anims.create({
+    key: 'npc-soldier-idle',
+    frames: scene.anims.generateFrameNumbers('npc-soldier', {
+      start: 0,
+      end: 5,
+    }),
+    frameRate: 5,
+    repeat: -1,
+  });
+  scene.anims.create({
+    key: 'npc-soldier-walk',
+    frames: scene.anims.generateFrameNumbers('npc-soldier-walk', {
+      start: 0,
+      end: 7,
+    }),
+    frameRate: 8,
+    repeat: -1,
+  });
+  scene.anims.create({
+    key: 'npc-friendly-slime-idle',
+    frames: scene.anims.generateFrameNumbers('npc-friendly-slime', {
+      start: 0,
+      end: 5,
+    }),
+    frameRate: 4,
+    repeat: -1,
+  });
+  scene.anims.create({
+    key: 'npc-friendly-slime-walk',
+    frames: scene.anims.generateFrameNumbers('npc-friendly-slime-walk', {
+      start: 0,
+      end: 7,
+    }),
+    frameRate: 8,
+    repeat: -1,
   });
 }

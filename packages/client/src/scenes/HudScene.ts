@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import type { PlayerStats, RoomRole } from '@roguelike/engine';
 import type { MinimapSnapshot } from '../minimap';
+import type { NpcDialogState } from '../npcs';
 
 const HEART_COUNT = 3;
 const HEART_SIZE = 16;
@@ -41,6 +42,10 @@ export class HudScene extends Phaser.Scene {
   private dodgeText!: Phaser.GameObjects.Text;
   private toastText!: Phaser.GameObjects.Text;
   private winText!: Phaser.GameObjects.Text;
+  private npcPanel!: Phaser.GameObjects.Rectangle;
+  private npcName!: Phaser.GameObjects.Text;
+  private npcDialogue!: Phaser.GameObjects.Text;
+  private npcPrompt!: Phaser.GameObjects.Text;
   private minimapGraphics!: Phaser.GameObjects.Graphics;
   private minimapKey = '';
 
@@ -131,6 +136,45 @@ export class HudScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setVisible(false);
 
+    this.npcPanel = this.add
+      .rectangle(0, 0, 100, 100, 0x0b0b12, 0.94)
+      .setStrokeStyle(3, 0x6fa8ff, 1)
+      .setOrigin(0)
+      .setDepth(25)
+      .setVisible(false);
+    this.npcName = this.add
+      .text(0, 0, '', {
+        fontFamily: 'monospace',
+        fontSize: '18px',
+        color: '#8fc1ff',
+        stroke: '#000000',
+        strokeThickness: 4,
+      })
+      .setDepth(26)
+      .setVisible(false);
+    this.npcDialogue = this.add
+      .text(0, 0, '', {
+        fontFamily: 'monospace',
+        fontSize: '16px',
+        color: '#f4e9ff',
+        stroke: '#000000',
+        strokeThickness: 3,
+      })
+      .setDepth(26)
+      .setVisible(false);
+    this.npcPrompt = this.add
+      .text(0, 0, '', {
+        fontFamily: 'monospace',
+        fontSize: '14px',
+        color: '#9be7a0',
+        align: 'right',
+        stroke: '#000000',
+        strokeThickness: 3,
+      })
+      .setOrigin(1, 1)
+      .setDepth(26)
+      .setVisible(false);
+
     this.scene.bringToTop();
     this.layout();
     this.refresh();
@@ -173,6 +217,21 @@ export class HudScene extends Phaser.Scene {
     this.hintText.setPosition(this.scale.width / 2, this.scale.height - 24);
     this.dodgeText.setPosition(HUD_MARGIN, this.scale.height - HUD_MARGIN);
     this.toastText.setPosition(this.scale.width / 2, HUD_MARGIN + 28);
+
+    const dialogWidth = Math.min(720, this.scale.width - 40);
+    const dialogHeight = 128;
+    const dialogX = (this.scale.width - dialogWidth) / 2;
+    const dialogY = this.scale.height - dialogHeight - 64;
+    this.npcPanel.setPosition(dialogX, dialogY).setSize(dialogWidth, dialogHeight);
+    this.npcName.setPosition(dialogX + 18, dialogY + 12);
+    this.npcDialogue
+      .setPosition(dialogX + 18, dialogY + 42)
+      .setWordWrapWidth(dialogWidth - 36);
+    this.npcPrompt.setPosition(
+      dialogX + dialogWidth - 18,
+      dialogY + dialogHeight - 12,
+    );
+
     this.renderMinimap(true);
   }
 
@@ -211,6 +270,28 @@ export class HudScene extends Phaser.Scene {
       this.toastText.setText(toast.text);
     }
     this.roomText.setText((this.registry.get('roomInfo') as string | undefined) ?? '');
+
+    const npcDialog = this.registry.get('npcDialog') as
+      | NpcDialogState
+      | null
+      | undefined;
+    const npcDialogVisible = !!npcDialog;
+    this.npcPanel.setVisible(npcDialogVisible);
+    this.npcName.setVisible(npcDialogVisible);
+    this.npcDialogue.setVisible(npcDialogVisible);
+    this.npcPrompt.setVisible(npcDialogVisible);
+    if (npcDialog) {
+      this.npcName.setText(npcDialog.name);
+      this.npcDialogue.setText(npcDialog.dialogue);
+      this.npcPrompt.setColor(
+        npcDialog.affordable ? '#9be7a0' : '#ff8a8a',
+      );
+      this.npcPrompt.setText(
+        npcDialog.affordable
+          ? `E · Contratar por ${npcDialog.cost} monedas    Esc · Cerrar`
+          : `Faltan ${npcDialog.cost - npcDialog.coins} monedas    Esc · Cerrar`,
+      );
+    }
 
     const coins =
       (this.registry.get('coins') as number | undefined) ?? 0;

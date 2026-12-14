@@ -23,6 +23,7 @@ import type {
   DecorateOptions,
   DecorationRule,
   DoorDecor,
+  FriendlyNpcKind,
   PlacedDecor,
   RoomShape,
   SpawnKind,
@@ -50,6 +51,13 @@ const DIRECTIONS = [
 ] as const;
 
 const SIDE_OFFSETS = [0, 1, -1, 2, -2];
+
+const FRIENDLY_NPC_BY_ARCHETYPE: Readonly<Record<string, FriendlyNpcKind>> = {
+  sanctuary: 'soldier',
+  library: 'friendly-slime',
+  warehouse: 'friendly-slime',
+  'guarded-treasure': 'soldier',
+};
 
 function createGrid(width: number, height: number, fill: Tile): PlacementGrid {
   return {
@@ -618,13 +626,22 @@ export function decorateRoom(
     return placedCount;
   }
 
-  function spawnAt(kind: SpawnKind, position: TileCoord): void {
+  function spawnAt(
+    kind: SpawnKind,
+    position: TileCoord,
+    npcKind?: FriendlyNpcKind,
+  ): void {
     const key = `${position.x},${position.y}`;
     if (spawnOccupied.has(key)) {
       return;
     }
     spawnOccupied.add(key);
-    spawns.push({ kind, x: position.x, y: position.y });
+    spawns.push({
+      kind,
+      x: position.x,
+      y: position.y,
+      ...(npcKind ? { npcKind } : {}),
+    });
   }
 
   function nearestWalkable(target: TileCoord): TileCoord | undefined {
@@ -684,6 +701,63 @@ export function decorateRoom(
   }
   spawnAt('player', playerStart);
 
+  const npcOrigin: TileCoord = playerStart;
+  const npcAnchor: TileCoord = focalPlacement;
+
+  function friendlyNpcSpot(): TileCoord | undefined {
+    let best: TileCoord | undefined;
+    let bestScore = Number.POSITIVE_INFINITY;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (!walkableAt(x, y)) {
+          continue;
+        }
+        if (occupied[y]![x] || reserved[y]![x]) {
+          continue;
+        }
+        const cell = { x, y };
+        if (spawnOccupied.has(`${x},${y}`)) {
+          continue;
+        }
+        if (distance(cell, npcOrigin) < 2) {
+          continue;
+        }
+        const focalDistance = distance(cell, npcAnchor);
+        if (focalDistance < 2) {
+          continue;
+        }
+        const doorPenalty = doors.some((door) => distance(cell, door) < 2)
+          ? 10
+          : 0;
+        let clearancePenalty = 0;
+        for (let dy = -2; dy <= 0; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) {
+              continue;
+            }
+            const nx = x + dx;
+            const ny = y + dy;
+            if (
+              !walkableAt(nx, ny) ||
+              occupied[ny]?.[nx] ||
+              reserved[ny]?.[nx] ||
+              spawnOccupied.has(`${nx},${ny}`)
+            ) {
+              clearancePenalty += 5;
+            }
+          }
+        }
+        const score =
+          Math.abs(focalDistance - 3) + doorPenalty + clearancePenalty;
+        if (score < bestScore) {
+          bestScore = score;
+          best = cell;
+        }
+      }
+    }
+    return best;
+  }
+
   if (room.role === 'boss') {
     const bossSpot = nearestWalkable(focalPlacement);
     if (bossSpot) {
@@ -692,12 +766,6 @@ export function decorateRoom(
   }
   if (room.role === 'treasure') {
     spawnAt('chest', focalPlacement);
-  }
-  if (room.role === 'npc') {
-    const npcSpot = nearestWalkable(focalPlacement);
-    if (npcSpot) {
-      spawnAt('npc', npcSpot);
-    }
   }
   if (room.role === 'shop') {
     const shopSpot = nearestWalkable(focalPlacement);
@@ -745,6 +813,18 @@ export function decorateRoom(
       continue;
     }
     spawnAt('enemy', candidate);
+  }
+
+  const npcKind =
+    room.role === 'shop'
+      ? undefined
+      : FRIENDLY_NPC_BY_ARCHETYPE[archetype.id];
+  const placedEnemies = spawns.some((spawn) => spawn.kind === 'enemy');
+  if (npcKind && !placedEnemies) {
+    const npcSpot = friendlyNpcSpot();
+    if (npcSpot) {
+      spawnAt('npc', npcSpot, npcKind);
+    }
   }
 
   // Los corredores de las puertas convierten muros en suelo después de elegir

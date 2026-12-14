@@ -133,6 +133,42 @@ describe('generateFloor', () => {
     }
   });
 
+  it('coloca NPCs amigos solo en salas sin enemigos y sobre suelo libre', () => {
+    const allowedArchetypes = new Set([
+      'sanctuary',
+      'library',
+      'warehouse',
+      'guarded-treasure',
+    ]);
+    const seenKinds = new Set<string>();
+    for (const seed of SEEDS.slice(0, 80)) {
+      for (const floorNumber of [1, 2]) {
+        const floor = generateFloor(seed, { floor: floorNumber });
+        for (const room of floor.rooms) {
+          const npcs = room.decorated.spawns.filter(
+            (spawn) => spawn.kind === 'npc',
+          );
+          if (room.enemies.length > 0) {
+            expect(npcs).toHaveLength(0);
+          }
+          if (room.role === 'shop') {
+            expect(npcs).toHaveLength(0);
+          }
+          for (const npc of npcs) {
+            expect(allowedArchetypes.has(room.decorated.archetype.id)).toBe(
+              true,
+            );
+            expect(npc.npcKind).toBeDefined();
+            expect(room.decorated.grid.tiles[npc.y]![npc.x]).toBe('floor');
+            expect(room.decorated.blockedMovement[npc.y]![npc.x]).toBe(false);
+            seenKinds.add(npc.npcKind!);
+          }
+        }
+      }
+    }
+    expect(seenKinds).toEqual(new Set(['soldier', 'friendly-slime']));
+  });
+
   it('asigna un frame a todas las celdas: suelo y muros', () => {
     for (const seed of SEEDS.slice(0, 30)) {
       const floor = generateFloor(seed);
