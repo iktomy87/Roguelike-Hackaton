@@ -157,6 +157,19 @@ const COMPANION_STOP_DISTANCE = 4;
 const COMPANION_PATH_REFRESH_MS = 300;
 const COMPANION_TELEPORT_DISTANCE = TILE_SIZE * 9;
 const COMPANION_STEER = 0.35;
+// Hitbox del jefe en píxeles de mundo: cubre el torso, no solo los pies.
+const BOSS_BODY_W = 20;
+const BOSS_BODY_H = 20;
+// Pinchos: ciclo oculto -> aviso -> extendido (sólo daña extendido).
+const SPIKE_HIDDEN_MS = 1500;
+const SPIKE_WARN_MS = 450;
+const SPIKE_OUT_MS = 900;
+const SPIKE_CYCLE_MS = SPIKE_HIDDEN_MS + SPIKE_WARN_MS + SPIKE_OUT_MS;
+const SPIKE_DAMAGE = 8;
+const SPIKE_FRAMES = [
+  { hidden: 690, warn: 689, out: 688 },
+  { hidden: 694, warn: 693, out: 692 },
+];
 const COMPANION_ATTACK_ANIM_MS = 500;
 const COMPANION_AGGRO_PX = TILE_SIZE * 5;
 const COMPANION_LEASH_PX = TILE_SIZE * 8;
@@ -296,6 +309,14 @@ export class DungeonScene extends Phaser.Scene {
   private lightStamp?: Phaser.GameObjects.Image;
   private visionRadiusPx = VISION_RADIUS_TILES.default * TILE_SIZE;
   private roomLights: { x: number; y: number }[] = [];
+  private spikeTraps: {
+    image: Phaser.GameObjects.Image;
+    x: number;
+    y: number;
+    offsetMs: number;
+    lastHitCycle: number;
+    frames: { hidden: number; warn: number; out: number };
+  }[] = [];
   private combatRng!: SeededRandom;
   private dodgeKeyShift!: Phaser.Input.Keyboard.Key;
   private dodgeKeyK!: Phaser.Input.Keyboard.Key;
@@ -606,6 +627,8 @@ export class DungeonScene extends Phaser.Scene {
 
     this.updateEnemies(delta);
     this.updateCompanions(delta);
+    this.sortActorDepths();
+    this.updateSpikeTraps();
 
     if (!isPlayerAlive(this.playerStats)) {
       this.handlePlayerDeath();
@@ -1850,6 +1873,7 @@ export class DungeonScene extends Phaser.Scene {
     this.pickups.clear(true, true);
     this.companions.clear(true, true);
     this.roomLights = [];
+    this.spikeTraps = [];
   }
 
   private buildRoom(room: FloorRoom): void {
@@ -1986,6 +2010,25 @@ export class DungeonScene extends Phaser.Scene {
   }
 
   private addDecor(placed: PlacedDecor): void {
+    if (placed.catalogId === 'trap-spikes') {
+      const frames = SPIKE_FRAMES[(placed.x + placed.y) % 2]!;
+      const image = this.addTileImage(
+        placed.x * TILE_SIZE + TILE_SIZE / 2,
+        placed.y * TILE_SIZE + TILE_SIZE / 2,
+        frames.hidden,
+        1.5,
+        DUNGEON_TEXTURE,
+      );
+      this.spikeTraps.push({
+        image,
+        x: placed.x,
+        y: placed.y,
+        offsetMs: ((placed.x * 7 + placed.y * 13) % 5) * 400,
+        lastHitCycle: -1,
+        frames,
+      });
+      return;
+    }
     const cells = placed.w * placed.h;
     const isChest = placed.catalogId === 'chest';
     const texture = isChest ? CHEST_OBJECT_TEXTURE : DUNGEON_TEXTURE;
@@ -2235,6 +2278,58 @@ export class DungeonScene extends Phaser.Scene {
     });
   }
 
+  private updateSpikeTraps(): void {
+    if (this.spikeTraps.length === 0) {
+      return;
+    }
+    const now = this.time.now;
+    // Hitbox de los pies del jugador.
+    const feetX = this.player.x;
+    const feetY = this.player.y + 2;
+    for (const trap of this.spikeTraps) {
+      const phase = (now + trap.offsetMs) % SPIKE_CYCLE_MS;
+      const state =
+        phase < SPIKE_HIDDEN_MS
+          ? 'hidden'
+          : phase < SPIKE_HIDDEN_MS + SPIKE_WARN_MS
+            ? 'warn'
+            : 'out';
+      const frame = trap.frames[state];
+      if (trap.image.frame.name !== String(frame)) {
+        trap.image.setFrame(frame);
+      }
+      if (state !== 'out' || this.playerDead) {
+        continue;
+      }
+      const cx = trap.x * TILE_SIZE + TILE_SIZE / 2;
+      const cy = trap.y * TILE_SIZE + TILE_SIZE / 2;
+      const cycle = Math.floor((now + trap.offsetMs) / SPIKE_CYCLE_MS);
+      if (
+        cycle !== trap.lastHitCycle &&
+        Math.abs(feetX - cx) <= 6 &&
+        Math.abs(feetY - cy) <= 6
+      ) {
+        // Un solo golpe por extensión de pinchos.
+        trap.lastHitCycle = cycle;
+        this.damagePlayerFromEnemy(SPIKE_DAMAGE);
+      }
+    }
+  }
+
+  /** Ordena por Y: quien está más al sur se dibuja delante (no se pisa la cabeza). */
+  private sortActorDepths(): void {
+    const sort = (sprite: Phaser.GameObjects.Sprite): void => {
+      sprite.setDepth(6.5 + sprite.y * 0.0005);
+    };
+    sort(this.player);
+    for (const e of this.enemies.getChildren() as Phaser.GameObjects.Sprite[]) {
+      sort(e);
+    }
+    for (const c of this.companions.getChildren() as Phaser.GameObjects.Sprite[]) {
+      sort(c);
+    }
+  }
+
   private updateCompanions(delta: number): void {
     const now = this.time.now;
     const children = this.companions.getChildren() as Phaser.Physics.Arcade.Sprite[];
@@ -2383,10 +2478,10 @@ export class DungeonScene extends Phaser.Scene {
     boss.setScale(stats.scale);
     // Con el sprite escalado el hitbox se desplaza: se recentra en los pies.
     const body = boss.body as Phaser.Physics.Arcade.Body;
-    body.setSize(10 / stats.scale, 8 / stats.scale);
+    body.setSize(BOSS_BODY_W / stats.scale, BOSS_BODY_H / stats.scale);
     body.updateFromGameObject();
     const dx = boss.x - body.center.x;
-    const dy = boss.y - 2 - body.center.y;
+    const dy = boss.y + 2 - BOSS_BODY_H / 2 - body.center.y;
     body.setOffset(
       body.offset.x + dx / stats.scale,
       body.offset.y + dy / stats.scale,
