@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { BootScene } from './scenes/BootScene';
 import { DungeonScene } from './scenes/DungeonScene';
 import { HudScene } from './scenes/HudScene';
+import { MenuScene } from './scenes/MenuScene';
 import { VOID_COLOR } from './textures';
 
 const game = new Phaser.Game({
@@ -21,7 +22,7 @@ const game = new Phaser.Game({
       debug: false,
     },
   },
-  scene: [BootScene, DungeonScene, HudScene],
+  scene: [BootScene, MenuScene, DungeonScene, HudScene],
 });
 
 // Con ?debug se expone el juego para inspeccionarlo desde la consola.

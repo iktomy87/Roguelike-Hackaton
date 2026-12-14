@@ -1,4 +1,5 @@
 import { createRng } from './prng';
+import { createBooleanMap } from './fov';
 import type { Floor, FloorRoom } from './floor';
 import type { TileCoord } from './types';
 
@@ -15,6 +16,7 @@ export interface RoomProgress {
   /** Claves "x,y" de los cofres abiertos. */
   openedChests: Set<string>;
   bossDefeated: boolean;
+  explored: boolean[][] | null;
 }
 
 export type RunStatus = 'playing' | 'won';
@@ -49,6 +51,7 @@ export function createRunState(floor: Floor): RunState {
       defeatedEnemies: new Set(),
       openedChests: new Set(),
       bossDefeated: false,
+      explored: null,
     });
   }
   return { floor, status: 'playing', rooms };
@@ -60,6 +63,20 @@ export function getRoomProgress(run: RunState, roomId: string): RoomProgress {
     throw new Error(`Sala desconocida: ${roomId}`);
   }
   return progress;
+}
+
+export function getExploredMap(
+  run: RunState,
+  room: FloorRoom,
+): boolean[][] {
+  const progress = getRoomProgress(run, room.id);
+  if (!progress.explored) {
+    progress.explored = createBooleanMap(
+      room.decorated.grid.width,
+      room.decorated.grid.height,
+    );
+  }
+  return progress.explored;
 }
 
 export function markRoomVisited(run: RunState, roomId: string): void {

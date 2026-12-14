@@ -20,6 +20,13 @@ import heartFullUrl from '../../../../sprites/GUI/HUD Containers/Heart Red/full.
 import heartHalfUrl from '../../../../sprites/GUI/HUD Containers/Heart Red/half.png';
 import armorEmptyUrl from '../../../../sprites/GUI/HUD Containers/Armor Silver/empty.png';
 import armorFullUrl from '../../../../sprites/GUI/HUD Containers/Armor Silver/full.png';
+import menuBackgroundUrl from '../../../../sprites/GUI/Menu/fondo.jpeg';
+import menuTitleUrl from '../../../../sprites/GUI/Menu/titulo.png';
+import menuHeartFullUrl from '../../../../sprites/GUI/HUD Containers/Heart Red/full.png';
+import menuHeartEmptyUrl from '../../../../sprites/GUI/HUD Containers/Heart Red/empty.png';
+import menuArmorFullUrl from '../../../../sprites/GUI/HUD Containers/Armor Silver/full.png';
+import menuArmorEmptyUrl from '../../../../sprites/GUI/HUD Containers/Armor Silver/empty.png';
+import menuDropFullUrl from '../../../../sprites/GUI/HUD Containers/Drop/full.png';
 import scrubSlayerUrl from "../../../../sound/music/Scrub Slayer  - Cody O'Quinn - 01 Scrub Slayer .mp3";
 import hardWayUrl from "../../../../sound/music/We're Doing This The Hard Way - Cody O’Quinn.mp3";
 import coinSfxUrl from '../../../../sound/sfx/coin.wav';
@@ -169,6 +176,13 @@ export class BootScene extends Phaser.Scene {
     this.load.image('hud-heart-full', heartFullUrl);
     this.load.image('hud-armor-empty', armorEmptyUrl);
     this.load.image('hud-armor-full', armorFullUrl);
+    this.load.image('menu-background', menuBackgroundUrl);
+    this.load.image('menu-title', menuTitleUrl);
+    this.load.image('menu-heart-full', menuHeartFullUrl);
+    this.load.image('menu-heart-empty', menuHeartEmptyUrl);
+    this.load.image('menu-armor-full', menuArmorFullUrl);
+    this.load.image('menu-armor-empty', menuArmorEmptyUrl);
+    this.load.image('menu-drop-full', menuDropFullUrl);
     this.load.audio(MUSIC_COMMON_KEY, scrubSlayerUrl);
     this.load.audio(MUSIC_BOSS_KEY, hardWayUrl);
     this.load.audio(SFX.coin.key, coinSfxUrl);
@@ -187,7 +201,7 @@ export class BootScene extends Phaser.Scene {
     createSkeletonAnimations(this);
     createGoldAnimations(this);
     createNpcAnimations(this);
-    this.scene.start('Dungeon');
+    this.scene.start('Menu');
   }
 }
 
