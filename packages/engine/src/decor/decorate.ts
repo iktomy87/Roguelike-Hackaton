@@ -669,9 +669,10 @@ export function decorateRoom(
     placeAny(tile, tile.placement, 'light', true);
   }
 
+  const focalIds = room.role === 'treasure' ? ['chest'] : archetype.focalIds;
   const focalTile = pickWeightedTile(
     rng,
-    archetype.focalIds.map((id) => getCatalogTile(catalog, id)),
+    focalIds.map((id) => getCatalogTile(catalog, id)),
   );
   const focalPlacement = placeAny(
     focalTile,

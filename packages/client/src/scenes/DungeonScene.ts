@@ -63,7 +63,12 @@ import {
   npcDefinition,
   type HiredCompanion,
 } from '../npcs';
-import { DUNGEON_TEXTURE, TILE_SIZE, VOID_COLOR } from '../textures';
+import {
+  CHEST_OBJECT_TEXTURE,
+  DUNGEON_TEXTURE,
+  TILE_SIZE,
+  VOID_COLOR,
+} from '../textures';
 
 const DEFAULT_SEED = 'demo';
 const LIGHT_COLORS: Readonly<Record<string, number>> = {
@@ -78,7 +83,8 @@ const DOOR_COOLDOWN_MS = 450;
 const CAMERA_VIEW_WIDTH_TILES = 16;
 const CAMERA_VIEW_HEIGHT_TILES = 9;
 const CAMERA_FOLLOW_LERP = 0.12;
-const CHEST_OPEN_FRAME = 721;
+const CHEST_CLOSED_FRAME = 0;
+const CHEST_OPEN_FRAME = 2;
 const CHEST_INTERACT_RANGE = TILE_SIZE * 1.6;
 const EXIT_INTERACT_RANGE = TILE_SIZE * 0.9;
 const TOAST_MS = 2600;
@@ -1468,10 +1474,9 @@ export class DungeonScene extends Phaser.Scene {
     y: number,
     frame: number,
     depth: number,
+    texture = DUNGEON_TEXTURE,
   ): Phaser.GameObjects.Image {
-    const image = this.add
-      .image(x, y, DUNGEON_TEXTURE, frame)
-      .setDepth(depth);
+    const image = this.add.image(x, y, texture, frame).setDepth(depth);
     this.roomObjects.push(image);
     return image;
   }
@@ -1487,10 +1492,13 @@ export class DungeonScene extends Phaser.Scene {
 
   private addDecor(placed: PlacedDecor): void {
     const cells = placed.w * placed.h;
+    const isChest = placed.catalogId === 'chest';
+    const texture = isChest ? CHEST_OBJECT_TEXTURE : DUNGEON_TEXTURE;
     for (let yy = 0; yy < placed.h; yy++) {
       for (let xx = 0; xx < placed.w; xx++) {
-        const frame =
-          placed.frames.length === cells
+        const frame = isChest
+          ? CHEST_CLOSED_FRAME
+          : placed.frames.length === cells
             ? placed.frames[yy * placed.w + xx]!
             : placed.frame;
         const depth = placed.blocksMovement ? 3 + (placed.y + yy) * 0.01 : 1;
@@ -1499,6 +1507,7 @@ export class DungeonScene extends Phaser.Scene {
           (placed.y + yy) * TILE_SIZE + TILE_SIZE / 2,
           frame,
           depth,
+          texture,
         );
       }
     }
@@ -1810,6 +1819,7 @@ export class DungeonScene extends Phaser.Scene {
       tile.y * TILE_SIZE + TILE_SIZE / 2,
       CHEST_OPEN_FRAME,
       3.5,
+      CHEST_OBJECT_TEXTURE,
     );
     image.setVisible(opened);
     this.chestSprites.set(`${tile.x},${tile.y}`, image);

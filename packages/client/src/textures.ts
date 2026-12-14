@@ -5,6 +5,9 @@ export const TILE_SIZE = 16;
 /** Clave del spritesheet de 16x16 con todo el tileset del dungeon. */
 export const DUNGEON_TEXTURE = 'dungeon';
 
+/** Clave del spritesheet de cofres de `sprites/objects/chest_01.png`. */
+export const CHEST_OBJECT_TEXTURE = 'chest-object';
+
 /** Color del vacío del tileset (frame 196), para el fondo fuera de la sala. */
 export const VOID_COLOR = '#0f0f26';
 

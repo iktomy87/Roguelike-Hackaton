@@ -67,6 +67,20 @@ describe('generateFloor', () => {
     expect(large.rooms.some((room) => room.role === 'shop')).toBe(true);
   });
 
+  it('usa un cofre visible como foco en todas las salas de tesoro', () => {
+    for (const seed of SEEDS.slice(0, 40)) {
+      for (const floorNumber of [1, 2]) {
+        const floor = generateFloor(seed, { floor: floorNumber });
+        for (const room of floor.rooms.filter((candidate) => candidate.role === 'treasure')) {
+          const focal = room.decorated.decor.find((placed) => placed.layer === 'focal');
+          const chest = room.decorated.spawns.find((spawn) => spawn.kind === 'chest');
+          expect(focal?.catalogId).toBe('chest');
+          expect(chest).toMatchObject({ x: focal!.x, y: focal!.y });
+        }
+      }
+    }
+  });
+
   it('alinea las puertas: cruzar y volver deja al jugador en la sala de origen', () => {
     for (const seed of SEEDS.slice(0, 40)) {
       const floor = generateFloor(seed);

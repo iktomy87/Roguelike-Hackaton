@@ -9,6 +9,7 @@ import skeletonDeathUrl from '../../../../sprites/characters/Skeleton/skeleton_d
 import dungeonTilesUrl from '../../../../sprites/tileset/16x16/FD_Dungeon_Free.png';
 import goldSpinUrl from '../../../../sprites/objects/Gold/gold_spin.png';
 import goldCollectUrl from '../../../../sprites/objects/Gold/gold_collect.png';
+import chestObjectUrl from '../../../../sprites/objects/chest_01.png';
 import meatUrl from '../../../../sprites/objects/items/meat.png';
 import soldierIdleUrl from '../../../../sprites/characters/Soldier/Human_Soldier_Sword_Shield_Idle-Sheet.png';
 import soldierWalkUrl from '../../../../sprites/characters/Soldier/Human_Soldier_Sword_Shield_Walk-Sheet.png';
@@ -37,7 +38,12 @@ import {
   PLAYER_ATTACK_FRAME_RATE,
   PLAYER_ATTACK_FRAMES,
 } from '../combat';
-import { createTileTextures, DUNGEON_TEXTURE, TILE_SIZE } from '../textures';
+import {
+  CHEST_OBJECT_TEXTURE,
+  createTileTextures,
+  DUNGEON_TEXTURE,
+  TILE_SIZE,
+} from '../textures';
 
 const PLAYER_FRAME = 48;
 const SLIME_FRAME = 32;
@@ -109,6 +115,10 @@ export class BootScene extends Phaser.Scene {
 
   preload(): void {
     this.load.spritesheet(DUNGEON_TEXTURE, dungeonTilesUrl, {
+      frameWidth: TILE_SIZE,
+      frameHeight: TILE_SIZE,
+    });
+    this.load.spritesheet(CHEST_OBJECT_TEXTURE, chestObjectUrl, {
       frameWidth: TILE_SIZE,
       frameHeight: TILE_SIZE,
     });
