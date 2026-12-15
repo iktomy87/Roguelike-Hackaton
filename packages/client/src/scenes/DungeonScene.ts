@@ -516,13 +516,14 @@ export class DungeonScene extends Phaser.Scene {
 
   update(_time: number, delta: number): void {
     // ESC abre/cierra el menú de pausa (salvo con un diálogo o chat abierto,
-    // donde ESC ya cierra ese diálogo).
+    // donde ESC ya cierra ese diálogo). OJO: JustDown consume la pulsación,
+    // así que se evalúa al final; si no, "se come" el Esc del diálogo del NPC.
     if (
-      Phaser.Input.Keyboard.JustDown(this.escapeKey) &&
       !this.activeNpc &&
       !this.activeCompanionKind &&
       isPlayerAlive(this.playerStats) &&
-      this.run.status !== 'won'
+      this.run.status !== 'won' &&
+      Phaser.Input.Keyboard.JustDown(this.escapeKey)
     ) {
       this.setPaused(!this.paused);
     }
